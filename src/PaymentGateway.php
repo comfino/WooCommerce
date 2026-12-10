@@ -41,7 +41,7 @@ class PaymentGateway extends \WC_Payment_Gateway
 {
     public const GATEWAY_ID = 'comfino';
     public const VERSION = '4.5.0';
-    public const BUILD_TS = 1796917946;
+    public const BUILD_TS = 1796922696;
 
     public function __construct()
     {
