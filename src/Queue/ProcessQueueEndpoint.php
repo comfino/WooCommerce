@@ -19,8 +19,8 @@ if (!defined('ABSPATH')) {
  * The request is a POST whose JSON body holds an integer "timestamp" (accepted within 300 s of the shop's clock) and an
  * optional "tenantKey", which must be null (WooCommerce has no tenants), signed with the shop's API key in the
  * CR-HMAC-Signature header: HMAC-SHA3-256 over the raw body. The signature check is the shared HmacRequestVerifier's:
- * this class holds no hashing code, and it does not go through RestEndpointManager::verifyRequest() (secret-prefix
- * CR-Signature). No response carries an error detail or the plugin version.
+ * this class holds no hashing code, and it does not use the secret-prefix check of the other plugin endpoints
+ * (CR-Signature). No response carries an error detail or the plugin version.
  */
 final class ProcessQueueEndpoint
 {

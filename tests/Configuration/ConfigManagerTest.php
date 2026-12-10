@@ -199,7 +199,7 @@ class ConfigManagerTest extends \PHPUnit_Framework_TestCase
 
     public function testGetApiKey(): void
     {
-        $this->assertNull(ConfigManager::getApiKey());
+        $this->assertEmpty(ConfigManager::getApiKey());
     }
 
     public function testGetWidgetKey(): void

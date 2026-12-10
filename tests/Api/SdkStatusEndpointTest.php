@@ -162,7 +162,7 @@ class SdkStatusEndpointTest extends \PHPUnit_Framework_TestCase
         );
 
         $this->assertTrue(SdkAvailability::isUnavailable());
-        $this->assertSame([['unavailable', 1, 1]], $this->reports);
+        $this->assertSame([['unavailable', 1, 1, 'load']], $this->reports);
     }
 
     public function testRecoveryAfterAMinuteIsForwardedOnceAndDropsTheFlag(): void
@@ -180,7 +180,7 @@ class SdkStatusEndpointTest extends \PHPUnit_Framework_TestCase
         $this->report('recovered');
 
         $this->assertFalse(SdkAvailability::isUnavailable());
-        $this->assertSame([['unavailable', 1, 1], ['recovered', 1]], $this->reports);
+        $this->assertSame([['unavailable', 1, 1, 'load'], ['recovered', 1]], $this->reports);
     }
 
     public function testRouteIsRegisteredUnderThePluginNamespace(): void

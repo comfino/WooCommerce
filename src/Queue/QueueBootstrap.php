@@ -54,6 +54,10 @@ final class QueueBootstrap
     public const CRON_SCHEDULE = 'comfino_request_queue';
     /** Throttles the check of the scheduled action on admin screens. */
     public const SCHEDULE_CHECK_TRANSIENT = 'comfino_queue_schedule_checked';
+    /** Seconds between two looks at the queue by ordinary site requests (see scheduleTrafficDrain()). */
+    public const TRAFFIC_LOOK_INTERVAL = 60;
+    /** Set for the interval after a request looked at the queue. */
+    public const TRAFFIC_LOOK_TRANSIENT = 'comfino_queue_traffic_look';
 
     private const TRANSACTION_STATUS_ROUTE = '/comfino/transactionstatus';
     private const VALID_IDENTIFIER = '/^[A-Za-z0-9_]+$/';
@@ -94,6 +98,11 @@ final class QueueBootstrap
 
         add_action('admin_init', static function (): void {
             self::ensureDrainScheduled();
+        }, 20);
+
+        // Sends the waiting requests on ordinary traffic where the scheduled drain cannot run (no WP-Cron, no loopback).
+        add_action('init', static function (): void {
+            self::scheduleTrafficDrain();
         }, 20);
 
         add_action('admin_notices', static function (): void {
@@ -310,6 +319,43 @@ final class QueueBootstrap
         self::$drainScheduled = true;
 
         register_shutdown_function([self::class, 'drainAtShutdown']);
+    }
+
+    /**
+     * Lets an ordinary site request send the waiting queue at its end, so cancellations and reports that waited out a
+     * ComfinoPay outage go out even when the scheduled drain does not run: at most one look at the queue per interval,
+     * a drain only when requests are waiting, and the drain keeps its cooldown after a failed attempt. Never throws.
+     */
+    public static function scheduleTrafficDrain(): void
+    {
+        // WP-Cron requests run the scheduled drain themselves.
+        if (self::$drainScheduled || wp_doing_cron() || !ConfigManager::isRetryQueueEnabled()) {
+            return;
+        }
+
+        try {
+            if (empty(ConfigManager::getApiKey())) {
+                return;
+            }
+        } catch (\Throwable $e) {
+            return;
+        }
+
+        (new TrafficDrainGate(
+            static function (): bool {
+                if (get_transient(self::TRAFFIC_LOOK_TRANSIENT) !== false) {
+                    return false;
+                }
+
+                set_transient(self::TRAFFIC_LOOK_TRANSIENT, 1, self::TRAFFIC_LOOK_INTERVAL);
+
+                return true;
+            },
+            static function (): ?int {
+                return self::getPendingCount();
+            },
+            [self::class, 'scheduleDrainAtShutdown']
+        ))->run();
     }
 
     /**
@@ -627,6 +673,7 @@ final class QueueBootstrap
 
         delete_option(self::SCHEMA_VERSION_OPTION);
         delete_transient(self::TABLE_RETRY_TRANSIENT);
+        delete_transient(self::TRAFFIC_LOOK_TRANSIENT);
     }
 
     /**

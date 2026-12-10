@@ -64,6 +64,13 @@ namespace {
         }
     }
 
+    if (!function_exists('esc_html_e')) {
+        function esc_html_e($text, $domain = 'default'): void
+        {
+            echo esc_html__($text, $domain);
+        }
+    }
+
     if (!function_exists('sanitize_text_field')) {
         function sanitize_text_field($str): string
         {

@@ -119,7 +119,7 @@ class StubApiClient extends \Comfino\Common\Api\Client
      *
      * @return \Comfino\Extended\Api\Response\GetLatestPluginRelease|null
      */
-    public function getLatestPluginRelease($platform, $updateNotice = null)
+    public function getLatestPluginRelease($platform, $updateNotice = null): ?\Comfino\Extended\Api\Response\GetLatestPluginRelease
     {
         $this->recordCall('getLatestPluginRelease');
         $this->latestReleaseCalls[] = [$platform, $updateNotice];

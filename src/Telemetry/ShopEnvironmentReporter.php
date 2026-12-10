@@ -5,6 +5,7 @@ namespace Comfino\Telemetry;
 use Comfino\Api\ApiClient;
 use Comfino\DebugLogger;
 use Comfino\Frontend\WooCommerceShopEnvironmentBuilder;
+use Comfino\Queue\QueueBootstrap;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -127,6 +128,7 @@ final class ShopEnvironmentReporter
         $urlHidingPlugins = self::detectUrlHidingPlugins();
         $productOptionsPlugins = self::detectProductOptionsPlugins();
         $hposStatus = self::detectHposStatus();
+        $cronStatus = self::detectCronStatus();
 
         return [
             'checkout_type_blocks' => $checkoutType['blocks'],
@@ -143,6 +145,9 @@ final class ShopEnvironmentReporter
             'product_options_plugins_names' => self::formatDetectedPlugins($productOptionsPlugins),
             'hpos_enabled' => $hposStatus['enabled'],
             'hpos_data_sync_enabled' => $hposStatus['data_sync_enabled'],
+            'wp_cron_disabled' => $cronStatus['wp_cron_disabled'],
+            'action_scheduler_available' => $cronStatus['action_scheduler_available'],
+            'queue_drain_scheduled' => $cronStatus['queue_drain_scheduled'],
         ];
     }
 
@@ -161,6 +166,30 @@ final class ShopEnvironmentReporter
         }
 
         return implode(',', $formatted);
+    }
+
+    /**
+     * Detects whether the scheduled drain of the request queue can run: WP-Cron switched off with the DISABLE_WP_CRON
+     * constant (a system cron is then expected to call wp-cron.php), Action Scheduler loaded, and the drain scheduled.
+     * Without them the plugin relies on ordinary site traffic to send waiting requests. Flags only.
+     *
+     * @return array{wp_cron_disabled: bool, action_scheduler_available: bool, queue_drain_scheduled: bool}
+     */
+    private static function detectCronStatus(): array
+    {
+        $cronStatus = [
+            'wp_cron_disabled' => defined('DISABLE_WP_CRON') && DISABLE_WP_CRON,
+            'action_scheduler_available' => function_exists('as_schedule_recurring_action'),
+            'queue_drain_scheduled' => false,
+        ];
+
+        try {
+            $cronStatus['queue_drain_scheduled'] = QueueBootstrap::getNextScheduledDrain() !== null;
+        } catch (\Throwable $e) {
+            // Keep the default on any failure.
+        }
+
+        return $cronStatus;
     }
 
     /**
