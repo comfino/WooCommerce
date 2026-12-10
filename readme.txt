@@ -5,7 +5,7 @@ Tags: comfinopay, woocommerce, gateway, payment, bank
 WC tested up to: 11.3.0
 WC requires at least: 5.0
 Stable tag: 4.5.0
-Tested up to: 7.1
+Tested up to: 7.2
 Requires at least: 5.0
 Requires PHP: 7.1
 License: GPLv3

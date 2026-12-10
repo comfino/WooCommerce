@@ -51,7 +51,7 @@ final class WpdbQueueDatabaseAdapter implements QueueDatabaseAdapterInterface
         }
 
         if ($lastError !== '') {
-            throw new \RuntimeException('Queue query failed: ' . $lastError);
+            throw new \RuntimeException(esc_html('Queue query failed: ' . $lastError));
         }
 
         return is_array($rows) ? array_values($rows) : [];
@@ -73,7 +73,7 @@ final class WpdbQueueDatabaseAdapter implements QueueDatabaseAdapterInterface
         }
 
         if ($result === false || $lastError !== '') {
-            throw new \RuntimeException('Queue statement failed: ' . $lastError);
+            throw new \RuntimeException(esc_html('Queue statement failed: ' . $lastError));
         }
 
         return (int) $db->rows_affected;
