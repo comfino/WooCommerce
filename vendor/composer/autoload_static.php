@@ -568,6 +568,7 @@ class ComposerStaticInit116d5c55f52c1dd381de94d6b503e7ef
         'Comfino\\Queue\\QueueDiagnostics' => __DIR__ . '/../..' . '/src/Queue/QueueDiagnostics.php',
         'Comfino\\Queue\\QueueLogger' => __DIR__ . '/../..' . '/src/Queue/QueueLogger.php',
         'Comfino\\Queue\\TenantPauseReporter' => __DIR__ . '/../..' . '/src/Queue/TenantPauseReporter.php',
+        'Comfino\\Queue\\TrafficDrainGate' => __DIR__ . '/../..' . '/src/Queue/TrafficDrainGate.php',
         'Comfino\\Queue\\WpdbQueueDatabaseAdapter' => __DIR__ . '/../..' . '/src/Queue/WpdbQueueDatabaseAdapter.php',
         'Comfino\\Sdk\\SdkAvailability' => __DIR__ . '/../..' . '/src/Sdk/SdkAvailability.php',
         'Comfino\\Shop\\Order\\Cart' => __DIR__ . '/..' . '/comfino/shop-plugins-shared/src/Shop/Order/Cart.php',

@@ -411,6 +411,7 @@ return array(
     'Comfino\\Queue\\QueueDiagnostics' => $baseDir . '/src/Queue/QueueDiagnostics.php',
     'Comfino\\Queue\\QueueLogger' => $baseDir . '/src/Queue/QueueLogger.php',
     'Comfino\\Queue\\TenantPauseReporter' => $baseDir . '/src/Queue/TenantPauseReporter.php',
+    'Comfino\\Queue\\TrafficDrainGate' => $baseDir . '/src/Queue/TrafficDrainGate.php',
     'Comfino\\Queue\\WpdbQueueDatabaseAdapter' => $baseDir . '/src/Queue/WpdbQueueDatabaseAdapter.php',
     'Comfino\\Sdk\\SdkAvailability' => $baseDir . '/src/Sdk/SdkAvailability.php',
     'Comfino\\Shop\\Order\\Cart' => $vendorDir . '/comfino/shop-plugins-shared/src/Shop/Order/Cart.php',

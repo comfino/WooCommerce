@@ -272,7 +272,7 @@ class Local extends AbstractAdapter
         umask($umask);
         return $return;
     }
-
+    
     public function deleteDir($dirname)
     {
         $location = $this->applyPathPrefix($dirname);

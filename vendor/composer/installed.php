@@ -3,7 +3,7 @@
         'name' => 'comfino/woocommerce',
         'pretty_version' => 'dev-master',
         'version' => 'dev-master',
-        'reference' => '71917006551ca641ea8f1d903a081beb8970d8e6',
+        'reference' => 'e7567d4eeaad243d0848685818e15bacd9744800',
         'type' => 'woocommerce-plugin',
         'install_path' => __DIR__ . '/../../',
         'aliases' => array(),
@@ -69,7 +69,7 @@
         'comfino/woocommerce' => array(
             'pretty_version' => 'dev-master',
             'version' => 'dev-master',
-            'reference' => '71917006551ca641ea8f1d903a081beb8970d8e6',
+            'reference' => 'e7567d4eeaad243d0848685818e15bacd9744800',
             'type' => 'woocommerce-plugin',
             'install_path' => __DIR__ . '/../../',
             'aliases' => array(),
