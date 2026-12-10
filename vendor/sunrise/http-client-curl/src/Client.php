@@ -79,6 +79,7 @@ class Client implements ClientInterface
         return $response;
     }
     /**
+     * @param RequestInterface ...$requests
      * @return ResponseInterface[]
      * @throws ClientException
      * @throws NetworkException
@@ -143,17 +144,26 @@ class Client implements ClientInterface
      */
     private function createResponseFromCurlHandle($curlHandle): ResponseInterface
     {
+        /**
+     * @var int
+     */
         $statusCode = curl_getinfo($curlHandle, CURLINFO_RESPONSE_CODE);
         $response = $this->responseFactory->createResponse($statusCode);
-        
+        /**
+     * @var float
+     */
         $requestTime = curl_getinfo($curlHandle, CURLINFO_TOTAL_TIME);
         $response = $response->withAddedHeader('X-Request-Time', sprintf('%.3f ms', $requestTime * 1000));
-        
+        /**
+     * @var ?string
+     */
         $message = curl_multi_getcontent($curlHandle);
         if ($message === null) {
             return $response;
         }
-        
+        /**
+     * @var int
+     */
         $headerSize = curl_getinfo($curlHandle, CURLINFO_HEADER_SIZE);
         $header = substr($message, 0, $headerSize);
         $response = $this->populateResponseWithHeaderFields($response, $header);

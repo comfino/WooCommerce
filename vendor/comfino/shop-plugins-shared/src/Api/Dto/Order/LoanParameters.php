@@ -8,14 +8,25 @@ use Comfino\Api\Dto\Payment\LoanTypeEnum;
 
 class LoanParameters
 {
+    /**
+     * @var int
+     */
     public $amount;
-    
+    /**
+     * @var int|null
+     */
     public $maxAmount;
-    
+    /**
+     * @var int
+     */
     public $term;
-    
+    /**
+     * @var LoanTypeEnum
+     */
     public $type;
-    
+    /**
+     * @var LoanTypeEnum[]|null
+     */
     public $allowedProductTypes;
 
     /**

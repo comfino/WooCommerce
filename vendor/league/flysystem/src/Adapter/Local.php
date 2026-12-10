@@ -272,7 +272,7 @@ class Local extends AbstractAdapter
         umask($umask);
         return $return;
     }
-    
+
     public function deleteDir($dirname)
     {
         $location = $this->applyPathPrefix($dirname);
@@ -280,7 +280,9 @@ class Local extends AbstractAdapter
             return \false;
         }
         $contents = $this->getRecursiveDirectoryIterator($location, RecursiveIteratorIterator::CHILD_FIRST);
-        
+        /**
+     * @var SplFileInfo $file
+     */
         foreach ($contents as $file) {
             $this->guardAgainstUnreadableFileInfo($file);
             $this->deleteFileInfoObject($file);

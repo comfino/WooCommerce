@@ -6,6 +6,9 @@ namespace Comfino\Api\Response;
 
 class GetWidgetKey extends Base
 {
+    /**
+     * @var string
+     */
     public $widgetKey;
 
     /**

@@ -8,10 +8,17 @@ use Comfino\Api\Dto\Payment\LoanTypeEnum;
 
 class GetProductTypes extends Base
 {
+    /**
+     * @var LoanTypeEnum[]
+     */
     public $productTypes;
-    
+    /**
+     * @var array<string, string>
+     */
     public $productTypesWithNames;
-    
+    /**
+     * @var array<string, string>
+     */
     public $productTypesWithPublicNames;
 
     /**

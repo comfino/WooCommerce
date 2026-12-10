@@ -3,10 +3,11 @@
 namespace Comfino;
 
 use Comfino\Api\ApiClient;
+use Comfino\Api\ApiHealth;
 use Comfino\Api\ApiService;
 use Comfino\Api\InvalidApplicationUrl;
+use Comfino\Api\SignatureFailureCounter;
 use Comfino\Api\Dto\Payment\AllowedProductConfig;
-use Comfino\Api\Dto\Payment\FinancialProduct;
 use Comfino\Api\Dto\Payment\LoanQueryCriteria;
 use Comfino\Api\Dto\Payment\LoanTypeEnum;
 use Comfino\Common\Backend\ConfigurationManager;
@@ -14,15 +15,20 @@ use Comfino\Common\Backend\Factory\OrderFactory;
 use Comfino\Common\Shop\Cart;
 use Comfino\Common\Shop\Order\PromoCode;
 use Comfino\Configuration\ConfigManager;
+use Comfino\Configuration\ConfigurationAuditTrail;
 use Comfino\Configuration\SettingsManager;
 use Comfino\Extended\Api\Dto\Plugin\OperationContext;
 use Comfino\FinancialProduct\ProductTypesListTypeEnum;
 use Comfino\Order\LoanSelection;
 use Comfino\Order\OrderManager;
 use Comfino\Order\ShopStatusManager;
+use Comfino\PluginShared\CacheManager;
+use Comfino\Queue\QueueDiagnostics;
 use Comfino\Shop\Order\Customer;
 use Comfino\Shop\Order\Order;
 use Comfino\Shop\Order\OrderInterface;
+use Comfino\Update\ReleaseCheck;
+use Comfino\View\ApiKeyField;
 use Comfino\View\FrontendManager;
 use Comfino\View\SettingsForm;
 use Comfino\View\TemplateManager;
@@ -34,8 +40,8 @@ if (!defined('ABSPATH')) {
 class PaymentGateway extends \WC_Payment_Gateway
 {
     public const GATEWAY_ID = 'comfino';
-    public const VERSION = '4.4.2';
-    public const BUILD_TS = 1794930277;
+    public const VERSION = '4.5.0';
+    public const BUILD_TS = 1796898520;
 
     public function __construct()
     {
@@ -101,7 +107,8 @@ class PaymentGateway extends \WC_Payment_Gateway
 
     public function is_available(): bool
     {
-        return parent::is_available() && Main::paymentIsAvailable(WC()->cart);
+        // On the order-pay page the order being paid decides, not the session cart.
+        return parent::is_available() && Main::paymentIsAvailable(WC()->cart, Main::getOrderPayOrder());
     }
 
     /**
@@ -139,19 +146,31 @@ class PaymentGateway extends \WC_Payment_Gateway
         );
 
         $cart = WC()->cart;
+        $isOrderPay = Main::isOrderPayRequest();
 
         DebugLogger::logEvent(
             '[PAYMENT GATEWAY]',
             'process_payment',
             [
-                'cart_id' => $cart->get_cart_hash(),
+                'cart_id' => $cart !== null ? $cart->get_cart_hash() : null,
                 '$order_id' => $order_id,
+                'order_pay' => $isOrderPay,
                 'comfino_loan_type' => $_POST['comfino_loan_type'] ?? 'undefined',
                 'comfino_loan_term' => $_POST['comfino_loan_term'] ?? 'undefined',
+                'comfino_sdk_unavailable' => $_POST['comfino_sdk_unavailable'] ?? 'undefined',
             ]
         );
 
         $wcOrder = wc_get_order($order_id);
+
+        if (!$wcOrder instanceof \WC_Order) {
+            wc_add_notice(
+                __('There was a technical problem. Please try again in a moment and it should work!', 'comfino-payment-gateway'),
+                'error'
+            );
+
+            return ['result' => 'failure', 'redirect' => ''];
+        }
 
         // Get order ID or reference based on configuration.
         if ($useOrderReference = ConfigManager::isOrderReferenceEnabled()) {
@@ -170,8 +189,17 @@ class PaymentGateway extends \WC_Payment_Gateway
             ]
         );
 
+        /* Only the selection is read from the request. The amount, the installment, the amount to pay and the RRSO the
+           SDK may post (comfino_loan_amount, comfino_installment_amount, comfino_to_pay, comfino_rrso) are never
+           read: the amount is the order total and ComfinoPay calculates the rest. */
         $loanType = sanitize_text_field(wp_unslash($_POST['comfino_loan_type'] ?? ''));
         $loanTerm = (int) filter_var(sanitize_text_field(wp_unslash($_POST['comfino_loan_term'] ?? '0')), FILTER_VALIDATE_INT);
+
+        /* Set by the emergency script (hidden input in the classic checkout, payment_data in Blocks) when the ComfinoPay
+           payment window could not be loaded: the shopper saw no offer, so no posted selection is used and the order
+           goes out with the default offer, chosen again by the shopper on the ComfinoPay application pages. */
+        $rawSdkUnavailable = $_POST['comfino_sdk_unavailable'] ?? '';
+        $sdkUnavailable = is_string($rawSdkUnavailable) && sanitize_text_field(wp_unslash($rawSdkUnavailable)) === '1';
 
         // Optional customer-entered promotional code (hidden input in the classic checkout, payment_data in Blocks).
         $rawPromoCode = $_POST[PromoCode::REQUEST_FIELD] ?? null;
@@ -182,7 +210,7 @@ class PaymentGateway extends \WC_Payment_Gateway
         }
 
         try {
-            $shopCart = OrderManager::getShopCart($cart);
+            $shopCart = self::getPaymentShopCart($wcOrder, $isOrderPay ? null : $cart);
         } catch (\Throwable $e) {
             wc_add_notice(FrontendManager::processError('Shop cart creation error', $e, null, null, null, '[ERROR]', OperationContext::OrderCreation)['title'], 'error');
 
@@ -191,15 +219,46 @@ class PaymentGateway extends \WC_Payment_Gateway
 
         // The selection posted by the paywall, validated against the allowed product types and term bounds.
         $allowedProductTypes = LoanSelection::getAllowedProductTypes($shopCart);
+        $allowedProductsConfig = SettingsManager::getAllowedProductsConfigForFrontend();
         $directRedirect = (bool) ConfigManager::getConfigurationValue('COMFINO_PAYWALL_DIRECT_REDIRECT');
-        $selection = LoanSelection::validate(
-            $loanType,
-            $loanTerm,
-            $allowedProductTypes,
-            SettingsManager::getAllowedProductsConfigForFrontend()
-        );
+        // Direct redirect mode renders no payment window, so its default offer is not an emergency.
+        $sdkEmergency = $sdkUnavailable && !$directRedirect;
+        $postedSelection = $sdkEmergency
+            ? null
+            : LoanSelection::validate($loanType, $loanTerm, $allowedProductTypes, $allowedProductsConfig);
+
+        /* The selection is checked against the offers for the order amount (the API does not check the term). A type
+           or term that is not offered, or no usable selection at all, is replaced, never refused: a safe default
+           product is better than a lost order, because the shopper still sees and confirms the real offer on the
+           ComfinoPay application page after the redirect. Direct redirect mode renders no paywall and fires no
+           selection event, so the default product is the documented behaviour there. */
+        $offers = $this->getOffers($shopCart, $apiErrorMessage);
+        $resolved = LoanSelection::resolve($postedSelection, $offers);
+        $selection = $resolved['selection'];
+
+        if ($selection !== null && $resolved['source'] === 'default') {
+            // The default is checked against the allowlist too; its term comes from the API's own offer.
+            $selection = LoanSelection::validate($selection[0], $selection[1], $allowedProductTypes);
+        }
 
         if ($selection === null) {
+            wc_add_notice(
+                $apiErrorMessage ?? __('Preselected financial offer data incomplete. Please try again.', 'comfino-payment-gateway'),
+                'error'
+            );
+
+            return ['result' => 'failure', 'redirect' => ''];
+        }
+
+        if ($sdkEmergency) {
+            $resolved['reason'] = LoanSelection::REASON_SDK_UNAVAILABLE;
+
+            LoanSelection::reportNotPosted(
+                LoanSelection::CODE_SDK_UNAVAILABLE,
+                ['comfino_loan_type', 'comfino_loan_term'],
+                $this->isBlocksCheckout()
+            );
+        } elseif ($postedSelection === null && !$directRedirect) {
             $missingFields = array_keys(array_filter([
                 'comfino_loan_type' => $loanType === '',
                 'comfino_loan_term' => $loanTerm === 0,
@@ -210,34 +269,21 @@ class PaymentGateway extends \WC_Payment_Gateway
                 $missingFields = ['comfino_loan_type', 'comfino_loan_term'];
             }
 
-            /* Emergency path: a safe default product is better than a lost order, because the shopper can still
-               change the financing offer on the ComfinoPay application page after the redirect. Direct redirect
-               mode renders no paywall and fires no selection event, so it is the documented behaviour there. */
-            $financialProducts = $this->getFinancialProducts($shopCart->getTotalValue(), $shopCart, $apiErrorMessage);
-            $defaultProduct = LoanSelection::selectDefaultProduct($financialProducts);
-
-            if ($defaultProduct !== null) {
-                // The default is checked against the allowlist too; its term comes from the API's own offer.
-                $selection = LoanSelection::validate((string) $defaultProduct->type, (int) $defaultProduct->loanTerm, $allowedProductTypes);
-            }
-
-            if ($selection === null) {
-                wc_add_notice(
-                    $apiErrorMessage ?? __('Preselected financial offer data incomplete. Please try again.', 'comfino-payment-gateway'),
-                    'error'
-                );
-
-                return ['result' => 'failure', 'redirect' => ''];
-            }
-
-            if (!$directRedirect) {
-                LoanSelection::reportNotPosted(LoanSelection::CODE_DEFAULTED, $missingFields, $this->isBlocksCheckout());
-            }
+            LoanSelection::reportNotPosted(LoanSelection::CODE_DEFAULTED, $missingFields, $this->isBlocksCheckout());
         }
 
-        // Every null branch above either assigned a selection or returned.
         $loanType = (string) $selection[0];
         $loanTerm = (int) $selection[1];
+
+        // Direct redirect mode posts no selection by design: its default product is not a replacement.
+        if ($resolved['reason'] !== null && !($directRedirect && $postedSelection === null)) {
+            LoanSelection::recordSubstitution(
+                $wcOrder,
+                $resolved['requested'],
+                [$loanType, $loanTerm],
+                $resolved['reason']
+            );
+        }
 
         $shopCustomer = OrderManager::getShopCustomerFromOrder($wcOrder);
         $returnUrl = $this->get_return_url($wcOrder);
@@ -245,13 +291,13 @@ class PaymentGateway extends \WC_Payment_Gateway
         $order = $this->createOrder($orderId, $loanType, $loanTerm, $returnUrl, $shopCart, $shopCustomer, $promoCode, $directRedirect);
 
         // Perform comprehensive validation before sending credit application.
-        $validationErrors = $this->validatePaymentData($order, $cart);
+        $validationErrors = $this->validatePaymentData($order, $wcOrder);
 
         if (!empty($validationErrors)) {
             DebugLogger::logEvent(
                 '[PAYMENT]',
                 'Validation failed',
-                ['errors' => $validationErrors, 'cart_id' => $cart->get_cart_hash(), '$order_id' => $order_id]
+                ['errors' => $validationErrors, '$order_id' => $order_id]
             );
 
             if ($this->isBlocksCheckout()) {
@@ -277,8 +323,14 @@ class PaymentGateway extends \WC_Payment_Gateway
             ]
         );
 
+        /* What is sent, stored on the order before the request: the status notification is answered with it, and the
+           order is marked paid only for this amount. */
+        OrderManager::storeSentOrderData($wcOrder, $loanType, $loanTerm, $shopCart->getTotalValue());
+
         try {
             $response = ApiClient::getInstance()->createOrder($order);
+
+            ApiHealth::recordSuccess();
 
             if (!$this->isAllowedApplicationUrl($response->applicationUrl)) {
                 DebugLogger::logEvent(
@@ -312,7 +364,11 @@ class PaymentGateway extends \WC_Payment_Gateway
             // Mark order stock as reduced to enable stock restoration on cancellation.
             $wcOrder->get_data_store()->set_stock_reduced($wcOrder->get_id(), true);
 
-            $cart->empty_cart();
+            /* The session cart was turned into this order on the regular checkout. An existing order paid on the
+               order-pay page has nothing to do with the session cart: leave it alone. */
+            if (!$isOrderPay && $cart !== null) {
+                $cart->empty_cart();
+            }
 
             // The order is created: the next checkout starts a new journey (own trackId).
             ApiClient::releaseCheckoutTrackId();
@@ -320,7 +376,7 @@ class PaymentGateway extends \WC_Payment_Gateway
             $result = ['result' => 'success', 'redirect' => $response->applicationUrl];
         } catch (\Throwable $e) {
             $apiError = ApiClient::processApiError(
-                'Order creation error on page "' . Main::getCurrentUrl() . '" (ComfinoPay API)',
+                'Order creation error on page "' . Main::getCurrentPath() . '" (ComfinoPay API)',
                 $e,
                 OperationContext::OrderCreation
             );
@@ -341,6 +397,38 @@ class PaymentGateway extends \WC_Payment_Gateway
         }
 
         return $result;
+    }
+
+    /**
+     * The ComfinoPay cart of an order payment: always built from the order, so the amount and items sent to ComfinoPay
+     * are those of the order being paid (on the order-pay page the session cart can hold anything). On the regular
+     * checkout the order was just created from the session cart, so both give the same total; a difference is logged.
+     *
+     * @param \WC_Cart|null $sessionCart Session cart of a regular checkout, null on the order-pay page
+     *
+     * @throws \InvalidArgumentException If the order total is negative
+     */
+    public static function getPaymentShopCart(\WC_Order $wcOrder, ?\WC_Cart $sessionCart): Cart
+    {
+        $shopCart = OrderManager::getShopCartFromOrder($wcOrder);
+
+        if ($sessionCart !== null && count($sessionCart->get_cart()) > 0) {
+            try {
+                $sessionTotal = OrderManager::getShopCart($sessionCart)->getTotalValue();
+
+                if ($sessionTotal !== $shopCart->getTotalValue()) {
+                    DebugLogger::logEvent('[PAYMENT]', 'Order total differs from the session cart total.', [
+                        'order_id' => $wcOrder->get_id(),
+                        'order_total' => $shopCart->getTotalValue(),
+                        'cart_total' => $sessionTotal,
+                    ]);
+                }
+            } catch (\Throwable $e) {
+                // Diagnostics only: the order cart is what is sent.
+            }
+        }
+
+        return $shopCart;
     }
 
     public function order_status_changed(int $order_id, string $status_old, string $status_new): void
@@ -397,7 +485,7 @@ class PaymentGateway extends \WC_Payment_Gateway
         /* "What's new" HTML of the latest release, shown in the config header (all tabs) - but only when a newer
            version is available (hidden when up to date). Server-sanitized already; passed through wp_kses_post so the
            view output stays safe per marketplace requirements. */
-        $githubVersionData = get_transient('comfino_github_version_check');
+        $githubVersionData = ReleaseCheck::getReleaseData();
         $updateAvailable = (
             is_array($githubVersionData) &&
             !empty($githubVersionData['github_version']) &&
@@ -436,13 +524,16 @@ class PaymentGateway extends \WC_Payment_Gateway
             $viewVariables['is_dev_env'] = ConfigManager::useDevEnvVars();
             $viewVariables['build_ts'] = \DateTime::createFromFormat('U', self::BUILD_TS)->format('Y-m-d H:i:s');
 
-            // Get GitHub version information (reuses the transient already read above for the header description).
+            // Get GitHub version information (reuses the release data already read above for the header description).
             $viewVariables['github_version'] = !empty($githubVersionData['github_version']) ? $githubVersionData['github_version'] : null;
             $viewVariables['github_version_checked_at'] = !empty($githubVersionData['checked_at']) ? $githubVersionData['checked_at'] : null;
-            $viewVariables['release_notes_url'] = !empty($githubVersionData['release_notes_url'])
-                ? $githubVersionData['release_notes_url']
-                : 'https://github.com/comfino/woocommerce/releases';
+            // WordPress.org changelog only: no links to downloads outside WordPress.org (guideline 8).
+            $viewVariables['release_notes_url'] = ReleaseCheck::WORDPRESS_ORG_CHANGELOG_URL;
+            // Release check state (last/next check, failures, whether transients persist).
+            $viewVariables['release_check'] = ReleaseCheck::getDiagnostics();
             $viewVariables['auto_updates_enabled'] = in_array(plugin_basename(Main::getPluginFile()), (array) get_site_option(implode('_', ['auto', 'update', 'plugins']), []), true);
+            // Connection, request queue, plugin files, audit trail, rejected signatures, defaulted selections.
+            $viewVariables = array_merge($viewVariables, self::getDiagnosticsStateVariables());
         } else {
             $viewVariables['settings_html'] = $this->generate_settings_html(SettingsForm::getFormFields($activeTab), false);
         }
@@ -450,6 +541,51 @@ class PaymentGateway extends \WC_Payment_Gateway
         $viewVariables['settings_allowed_html'] = FrontendManager::getAdminPanelAllowedHtml();
 
         TemplateManager::renderView('configuration', 'admin', $viewVariables);
+    }
+
+    /**
+     * View variables of the state section of the Plugin diagnostics tab (views/admin/_configure/diagnostics-state.php).
+     * Each part is read on its own: a part that fails is shown as unavailable, never breaks the tab.
+     *
+     * @return array<string, mixed>
+     */
+    public static function getDiagnosticsStateVariables(): array
+    {
+        $read = static function (callable $reader, $fallback) {
+            try {
+                return $reader();
+            } catch (\Throwable $e) {
+                return $fallback;
+            }
+        };
+
+        $loanSelectionDefaults = [];
+
+        foreach ([LoanSelection::CODE_DEFAULTED, LoanSelection::CODE_SDK_UNAVAILABLE] as $code) {
+            $state = $read(static function () use ($code): ?array {
+                return LoanSelection::getOccurrenceState($code);
+            }, null);
+
+            if ($state !== null) {
+                $loanSelectionDefaults[] = ['code' => $code, 'count' => $state['count'], 'since' => $state['since']];
+            }
+        }
+
+        return [
+            'queue_diagnostics' => $read([QueueDiagnostics::class, 'collect'], null),
+            'queue_drain_url' => $read(static function (): string {
+                return ApiService::getEndpointUrl('processQueue');
+            }, ''),
+            'release_files' => [
+                'consistent' => Main::RELEASE_VERSION === self::VERSION,
+                'release_version' => Main::RELEASE_VERSION,
+                'gateway_version' => self::VERSION,
+            ],
+            // Newest first.
+            'config_audit_entries' => array_reverse($read([ConfigurationAuditTrail::class, 'getEntries'], [])),
+            'signature_failures' => $read([SignatureFailureCounter::class, 'getState'], null),
+            'loan_selection_defaults' => $loanSelectionDefaults,
+        ];
     }
 
     public function process_admin_options(): bool
@@ -509,6 +645,10 @@ class PaymentGateway extends \WC_Payment_Gateway
         $result = SettingsForm::processForm($activeTab, $configurationOptionsToSave, $configurationOptions);
         $errorMessages = array_merge($errorMessages, $result['errorMessages']);
 
+        if (!empty($result['apiKeyVerified']) && class_exists('WC_Admin_Settings')) {
+            \WC_Admin_Settings::add_message(__('API key verified.', 'comfino-payment-gateway'));
+        }
+
         if (count($errorMessages) > 0) {
             foreach ($errorMessages as $errorMessage) {
                 $this->add_error($errorMessage);
@@ -552,6 +692,30 @@ class PaymentGateway extends \WC_Payment_Gateway
         );
     }
 
+    /**
+     * Masked API key field (production_key, sandbox_key): the stored key is never written into the page.
+     */
+    public function generate_comfino_api_key_html(string $key, array $data): string
+    {
+        return ApiKeyField::render(
+            $this->get_field_key($key),
+            (string) ConfigManager::getConfigurationValueByInternalName($key),
+            $data
+        );
+    }
+
+    /**
+     * Returns the submitted key as entered (empty when the field was left untouched). What the save does with it (keep
+     * the stored key, set a new one or clear it) is decided by SettingsForm::processForm() with ApiKeyField::resolve().
+     *
+     * @param string $key
+     * @param string|null $value
+     */
+    public function validate_comfino_api_key_field($key, $value): string
+    {
+        return is_string($value) ? trim(sanitize_text_field(wp_unslash($value))) : '';
+    }
+
     public function generate_checkboxset_html(string $key, $data): string
     {
         if (!is_array($optionValue = ConfigManager::getConfigurationValueByInternalName($key))) {
@@ -593,7 +757,14 @@ class PaymentGateway extends \WC_Payment_Gateway
 
     public function generatePaywallIframe(bool $isPaymentBlock): string
     {
-        return WC()->cart !== null ? Main::renderPaywallIframe(WC()->cart, $this->get_order_total(), $isPaymentBlock) : '';
+        // On the order-pay page the paywall is for the order being paid (its total and items), not the session cart.
+        $orderPayOrder = Main::getOrderPayOrder();
+
+        if (WC()->cart === null && $orderPayOrder === null) {
+            return '';
+        }
+
+        return Main::renderPaywallIframe(WC()->cart, $this->get_order_total(), $isPaymentBlock, $orderPayOrder);
     }
 
     public function getTotal(): float
@@ -720,7 +891,7 @@ class PaymentGateway extends \WC_Payment_Gateway
      *
      * @return string[] Array of error messages, empty if validation passes.
      */
-    private function validatePaymentData(OrderInterface $order, \WC_Cart $cart): array
+    private function validatePaymentData(OrderInterface $order, \WC_Order $wcOrder): array
     {
         $errors = [];
 
@@ -762,8 +933,8 @@ class PaymentGateway extends \WC_Payment_Gateway
             $errors[] = __('Cart total amount must be greater than zero.', 'comfino-payment-gateway');
         }
 
-        // 6. Validate payment availability.
-        if (!Main::paymentIsAvailable($cart)) {
+        // 6. Validate payment availability (for the order being paid, whatever the session cart holds).
+        if (!Main::paymentIsAvailable(null, $wcOrder)) {
             $errors[] = __(
                 'ComfinoPay payment is not available for this cart. Please check cart amount and product types.',
                 'comfino-payment-gateway'
@@ -781,7 +952,7 @@ class PaymentGateway extends \WC_Payment_Gateway
         } catch (\Throwable $e) {
             return [
                 ApiClient::processApiError(
-                    'Order validation error on page "' . Main::getCurrentUrl() . '" (ComfinoPay API)',
+                    'Order validation error on page "' . Main::getCurrentPath() . '" (ComfinoPay API)',
                     $e,
                     OperationContext::OrderCreation
                 )['title'],
@@ -789,20 +960,42 @@ class PaymentGateway extends \WC_Payment_Gateway
         }
 
         if (!$validationResult->success) {
-            $errors = array_values($validationResult->errors);
+            $errors = self::escapeApiMessages($validationResult->errors);
         }
 
         return $errors;
     }
 
     /**
+     * Messages from the ComfinoPay API shown as checkout notices: plain text, never markup (a message could echo
+     * request data such as product names). Plugin messages are not passed through here.
+     *
+     * @param mixed[] $messages
+     *
+     * @return string[]
+     */
+    public static function escapeApiMessages(array $messages): array
+    {
+        return array_values(array_map(
+            static function ($message): string {
+                return esc_html(is_scalar($message) ? (string) $message : (string) wp_json_encode($message));
+            },
+            $messages
+        ));
+    }
+
+    /**
+     * Offers for the order amount, reduced to type and terms (LoanSelection::normalizeOffers()), cached for a few
+     * minutes per amount, type filter and term limits so a retried order does not ask the API again.
+     *
      * @param string|null $errorMessage Set to the customer-facing error title when the API call fails.
      *
-     * @return FinancialProduct[]
+     * @return array<int, array{type: string, loanTerm: int, terms: int[]}>|null Null when the API could not be asked
      */
-    private function getFinancialProducts(int $loanAmount, Cart $shopCart, ?string &$errorMessage = null): array
+    private function getOffers(Cart $shopCart, ?string &$errorMessage = null): ?array
     {
         $errorMessage = null;
+        $loanAmount = $shopCart->getTotalValue();
 
         try {
             $allowedProductTypes = SettingsManager::getAllowedProductTypes(
@@ -810,17 +1003,55 @@ class PaymentGateway extends \WC_Payment_Gateway
                 $shopCart
             );
             $allowedProductsConfig = self::buildAllowedProductsConfig();
-            $criteria = new LoanQueryCriteria($loanAmount, null, null, null, $allowedProductTypes, null, $allowedProductsConfig);
+            $cacheKey = LoanSelection::getOffersCacheKey(
+                $loanAmount,
+                $allowedProductTypes,
+                SettingsManager::getAllowedProductsConfigForFrontend()
+            );
 
-            return ApiClient::getInstance()->getFinancialProducts($criteria)->financialProducts;
+            if (is_array($offers = self::readOffersCache($cacheKey))) {
+                return $offers;
+            }
+
+            $criteria = new LoanQueryCriteria($loanAmount, null, null, null, $allowedProductTypes, null, $allowedProductsConfig);
+            $offers = LoanSelection::normalizeOffers(
+                ApiClient::getInstance()->getFinancialProducts($criteria)->financialProducts
+            );
+
+            ApiHealth::recordSuccess();
+
+            self::writeOffersCache($cacheKey, $offers);
+
+            return $offers;
         } catch (\Throwable $e) {
             $errorMessage = ApiClient::processApiError(
-                'Emergency financial offer retrieving error on page "' . Main::getCurrentUrl() . '" (ComfinoPay API)',
+                'Financial offers retrieving error on page "' . Main::getCurrentPath() . '" (ComfinoPay API)',
                 $e,
                 OperationContext::PaymentProcessing
             )['title'];
 
-            return [];
+            return null;
+        }
+    }
+
+    /**
+     * @return mixed Cached offers, null when absent or unreadable
+     */
+    private static function readOffersCache(string $cacheKey)
+    {
+        try {
+            return CacheManager::get($cacheKey);
+        } catch (\Throwable $e) {
+            return null;
+        }
+    }
+
+    private static function writeOffersCache(string $cacheKey, array $offers): void
+    {
+        try {
+            CacheManager::set($cacheKey, $offers, LoanSelection::OFFERS_CACHE_TTL);
+        } catch (\Throwable $e) {
+            // The cache is an optimization only.
         }
     }
 

@@ -46,6 +46,31 @@ class RemoteFlagsTest extends \PHPUnit_Framework_TestCase
         parent::tearDown();
     }
 
+    /**
+     * The product page promotion line gets every flag of the shop from the session endpoint, from the same cache entry
+     * as the checkout; an entry without attributes is an object, so it encodes as {} and not [].
+     */
+    public function testWidgetFlagSessionValuesUseCheckoutAttributes(): void
+    {
+        $this->apiClient->userSettingsFlags = ['PROMO' => self::PROMO, 'FLAG_A' => [], 'FLAG_B' => 'scalar'];
+
+        $values = ConfigManager::getWidgetFlagSessionValues();
+
+        $this->assertSame(['PROMO', 'FLAG_A'], array_keys($values['flagAttributes']));
+        $this->assertEquals((object) self::PROMO, $values['flagAttributes']['PROMO']);
+        $this->assertSame('{}', wp_json_encode($values['flagAttributes']['FLAG_A']));
+
+        ConfigManager::getWidgetFlagSessionValues();
+        ConfigManager::getCheckoutFlagAttributes();
+
+        $this->assertSame(1, $this->apiClient->getCallCount('getUserSettings'), 'No extra API call.');
+    }
+
+    public function testWidgetFlagSessionValuesAreEmptyWithoutFlags(): void
+    {
+        $this->assertSame([], ConfigManager::getWidgetFlagSessionValues());
+    }
+
     public function testCacheMissFetchesSanitizesAndCaches(): void
     {
         $this->apiClient->userSettingsFlags = ['PROMO' => self::PROMO, 'bad-name' => ['a' => 1]];

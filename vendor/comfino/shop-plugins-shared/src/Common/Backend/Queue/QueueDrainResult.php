@@ -34,8 +34,15 @@ final class QueueDrainResult
      * @var int
      */
     public $notDue = 0;
-    
+    /**
+     * @var list<string|null>
+     */
     public $pausedTenants;
+
+    /**
+     * @var array<string, string>
+     */
+    public $pauseReasons;
 
     /**
      * @param int $processed
@@ -46,6 +53,7 @@ final class QueueDrainResult
      * @param bool $skipped
      * @param list<string|null> $pausedTenants
      * @param int $notDue
+     * @param array<string, string> $pauseReasons
      */
     public function __construct(
         int $processed = 0,
@@ -55,7 +63,8 @@ final class QueueDrainResult
         bool $stoppedOnTransientFailure = false,
         bool $skipped = false,
         array $pausedTenants = [],
-        int $notDue = 0
+        int $notDue = 0,
+        array $pauseReasons = []
     ) {
         $this->processed = $processed;
         $this->deadLettered = $deadLettered;
@@ -65,6 +74,7 @@ final class QueueDrainResult
         $this->skipped = $skipped;
         $this->notDue = $notDue;
         $this->pausedTenants = $pausedTenants;
+        $this->pauseReasons = $pauseReasons;
     }
 
     /**
@@ -78,5 +88,17 @@ final class QueueDrainResult
     public function hasPausedTenants(): bool
     {
         return $this->pausedTenants !== [];
+    }
+
+    /**
+     * @param string|null $tenantKey
+     */
+    public function getPauseReason(?string $tenantKey): ?string
+    {
+        if (!in_array($tenantKey, $this->pausedTenants, true)) {
+            return null;
+        }
+
+        return $this->pauseReasons[$tenantKey ?? ''] ?? '';
     }
 }

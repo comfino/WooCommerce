@@ -3,15 +3,26 @@
 namespace Comfino;
 
 use Comfino\Api\ApiClient;
+use Comfino\Api\ApiHealth;
 use Comfino\Api\ApiService;
+use Comfino\Api\PluginRemovalNotifier;
+use Comfino\Api\SignatureFailureCounter;
 use Comfino\Common\Backend\FileUtils;
+use Comfino\Common\Shop\Cart;
 use Comfino\Configuration\ConfigManager;
+use Comfino\Configuration\ConfigurationAuditTrail;
 use Comfino\Configuration\SettingsManager;
 use Comfino\Configuration\StorageAdapter;
 use Comfino\Extended\Api\Dto\Plugin\OperationContext;
 use Comfino\FinancialProduct\ProductTypesListTypeEnum;
+use Comfino\Log\WooCommerceLogHandler;
+use Comfino\Order\AmountCheck;
 use Comfino\Order\OrderManager;
 use Comfino\PluginShared\CacheManager;
+use Comfino\Queue\QueueBootstrap;
+use Comfino\Sdk\SdkAvailability;
+use Comfino\Update\ReleaseCheck;
+use Comfino\Update\UpdateNoticeLog;
 use Comfino\View\FrontendManager;
 use Comfino\View\PaywallCartSerializer;
 use Comfino\View\TemplateManager;
@@ -24,7 +35,7 @@ final class Main
 {
     private const MIN_PHP_VERSION_ID = 70100;
     private const MIN_PHP_VERSION = '7.1.0';
-    private const MIN_WC_VERSION = '3.0.0';
+    private const MIN_WC_VERSION = '5.0.0';
 
     private const INSTALL_LOG_FILENAME = 'install.log';
     private const UPGRADE_LOG_FILENAME = 'upgrade.log';
@@ -32,12 +43,25 @@ final class Main
     // The upgrade log is appended on every upgrade - keep only its newest part.
     private const UPGRADE_LOG_MAX_SIZE = 65536;
 
+    /** Transient throttling the PHP error log entry for a storefront rendering failure to one an hour. */
+    private const RENDERING_ERROR_LOG_TRANSIENT = 'comfino_rendering_error_logged';
+    private const RENDERING_ERROR_LOG_INTERVAL = 3600;
+
+    /**
+     * Release of the plugin files, equal to PaymentGateway::VERSION in a complete installation. Change both together:
+     * the plugin compares them to detect files of different releases (an interrupted upload or a partial copy over an
+     * older version) and then disables its storefront hooks.
+     */
+    public const RELEASE_VERSION = '4.5.0';
+
     /** @var bool */
     private static $initialized = false;
     /** @var string */
     private static $pluginDirectory;
     /** @var string */
     private static $pluginFile;
+    /** @var string Class reporting storefront rendering errors (replaceable in tests) */
+    private static $renderingErrorHandler = FrontendManager::class;
 
     public static function init(): void
     {
@@ -47,114 +71,12 @@ final class Main
 
         ErrorLogger::init();
 
-        /*
-         * Loads the cart, session and notices should it be required.
-         *
-         * Workaround for WC bug:
-         * https://github.com/woocommerce/woocommerce/issues/27160
-         * https://github.com/woocommerce/woocommerce/issues/27157
-         * https://github.com/woocommerce/woocommerce/issues/23792
-         *
-         * Note: Only needed should the site be running WooCommerce 3.6 or higher as they are not included during a REST request.
-         *
-         * @see https://plugins.trac.wordpress.org/browser/cart-rest-api-for-woocommerce/trunk/includes/class-cocart-init.php#L145
-         * @since 2.0.0
-         * @version 2.0.3
-         */
-        add_action('wp_loaded', static function (): void {
-            if (version_compare(WC_VERSION, '3.6.0', '>=') && WC()->is_rest_api_request()) {
-                if (empty($requestUri = self::getCurrentUrl())) {
-                    return;
-                }
-
-                if (strpos($requestUri, 'comfino/paywall') === false) {
-                    return;
-                }
-
-                require_once WC_ABSPATH . 'includes/wc-cart-functions.php';
-                require_once WC_ABSPATH . 'includes/wc-notice-functions.php';
-
-                if (WC()->session === null) {
-                    $sessionClass = apply_filters('woocommerce_session_handler', 'WC_Session_Handler'); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound
-
-                    // Prefix session class with global namespace if not already namespaced.
-                    if (strpos($sessionClass, '\\') === false) {
-                        $sessionClass = '\\' . $sessionClass;
-                    }
-
-                    WC()->session = new $sessionClass();
-                    WC()->session->init();
-                }
-
-                // For logged-in customers, pull data from their account rather than the session which may contain incomplete data.
-                if (WC()->customer === null) {
-                    try {
-                        if (is_user_logged_in()) {
-                            WC()->customer = new \WC_Customer(get_current_user_id());
-                        } else {
-                            WC()->customer = new \WC_Customer(get_current_user_id(), true);
-                        }
-
-                        // Customer should be saved during shutdown.
-                        add_action('shutdown', [WC()->customer, 'save']);
-                    } catch (\Exception $e) {
-                        ErrorLogger::getLoggerInstance()->logError('wp_loaded:comfino_rest_load_cart', $e->getMessage());
-                    }
-                }
-
-                // Load cart.
-                if (WC()->cart === null) {
-                    WC()->cart = new \WC_Cart();
-                }
-            }
-        }, 5);
-
         add_action('wp_head', static function (): void {
-            global $product;
-
-            if (is_single() && is_product() && ConfigManager::isWidgetEnabled() && ConfigManager::getWidgetKey() !== '') {
-                // Widget initialization script
-                if (!($product instanceof \WC_Product)) {
-                    $wcProduct = wc_get_product(get_the_ID());
-                } else {
-                    $wcProduct = $product;
-                }
-
-                if (!($wcProduct instanceof \WC_Product)) {
-                    // No product object on this page (deleted, unpublished or a non-standard product page template).
-                    DebugLogger::logEvent('[WIDGET]', 'No product object found - widget not rendered.');
-
-                    return;
-                }
-
-                try {
-                    $allowedProductTypes = SettingsManager::getAllowedProductTypes(
-                        ProductTypesListTypeEnum::LIST_TYPE_WIDGET,
-                        OrderManager::getShopCartFromProduct($wcProduct)
-                    );
-                } catch (\Throwable $e) {
-                    FrontendManager::processError('Widget product types error', $e, null, null, null, '[WIDGET]', OperationContext::WidgetRendering);
-
-                    return;
-                }
-
-                if ($allowedProductTypes === []) {
-                    // Filters active - all product types disabled.
-                    DebugLogger::logEvent('[WIDGET]', 'Filters active - all product types disabled.');
-
-                    return;
-                }
-
-                /* Product-page widget via the CDN product widget script: emit the JSON config block in the head and
-                   enqueue the deferred per-platform script that reads it, imports the SDK, and calls sdk.bootstrapWidget().
-                   Replaces the legacy inline widget-frontend init. */
-                echo FrontendManager::renderWidgetConfigElement($wcProduct->get_id()); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
-
-                /* The config block above may be served from a full-page cache: the loader fetches the per-visitor values
-                   (track ID, logging token) from an uncached endpoint, then loads the CDN widget script. */
-                FrontendManager::includeLocalScripts(['widget-loader.js']);
-            }
+            self::renderGuarded([self::class, 'renderProductWidget'], 'Widget rendering error');
         });
+
+        // Local fallback for shoppers who cannot load the ComfinoPay CDN, in the page head before the CDN files.
+        add_action('wp_enqueue_scripts', [self::class, 'enqueueCheckoutEmergencyAssets']);
 
         add_filter('plugin_action_links_' . plugin_basename(self::$pluginFile), static function (array $links): array {
             return array_merge([
@@ -184,9 +106,113 @@ final class Main
         // Register module API endpoints.
         ApiService::registerEndpoints();
 
+        // Drain triggers of the outbound request queue and the paused-cancellations admin notice.
+        QueueBootstrap::registerHooks();
+
         ConfigManager::refreshErrorLoggingTokenIfNeeded();
 
         self::$initialized = true;
+    }
+
+    /**
+     * Runs a storefront rendering callback so that no failure can break the page: any \Throwable (including an \Error
+     * from a missing or mismatched plugin file) is reported and the callback's partial output is discarded.
+     */
+    public static function renderGuarded(callable $render, string $errorPrefix): void
+    {
+        $bufferLevel = ob_get_level();
+
+        ob_start();
+
+        try {
+            $render();
+
+            ob_end_flush();
+        } catch (\Throwable $e) {
+            while (ob_get_level() > $bufferLevel) {
+                ob_end_clean();
+            }
+
+            self::reportRenderingError($errorPrefix, $e);
+        }
+    }
+
+    /**
+     * Product page widget: emits the widget config block in the page head and enqueues the CDN widget script.
+     */
+    public static function renderProductWidget(): void
+    {
+        global $product;
+
+        if (is_single() && is_product() && ConfigManager::isWidgetEnabled() && ConfigManager::getWidgetKey() !== '') {
+            // Widget initialization script
+            if (!($product instanceof \WC_Product)) {
+                $wcProduct = wc_get_product(get_the_ID());
+            } else {
+                $wcProduct = $product;
+            }
+
+            if (!($wcProduct instanceof \WC_Product)) {
+                // No product object on this page (deleted, unpublished or a non-standard product page template).
+                DebugLogger::logEvent('[WIDGET]', 'No product object found - widget not rendered.');
+
+                return;
+            }
+
+            try {
+                $allowedProductTypes = SettingsManager::getAllowedProductTypes(
+                    ProductTypesListTypeEnum::LIST_TYPE_WIDGET,
+                    OrderManager::getShopCartFromProduct($wcProduct)
+                );
+            } catch (\Throwable $e) {
+                FrontendManager::processError(
+                    'Widget product types error',
+                    $e,
+                    null,
+                    null,
+                    null,
+                    '[WIDGET]',
+                    OperationContext::WidgetRendering
+                );
+
+                return;
+            }
+
+            if ($allowedProductTypes === []) {
+                // Filters active - all product types disabled.
+                DebugLogger::logEvent('[WIDGET]', 'Filters active - all product types disabled.');
+
+                return;
+            }
+
+            /* Product-page widget via the CDN product widget script: emit the JSON config block in the head and
+               enqueue the per-platform script that reads it, imports the SDK, and calls sdk.bootstrapWidget(). The page
+               may be served from a full-page cache: the script fetches the per-visitor values (track ID, logging token,
+               price, cart) from the uncached endpoint named by `sessionUrl` in the config and merges them in. */
+            $configElement = FrontendManager::renderWidgetConfigElement($wcProduct->get_id());
+
+            if ($configElement === '') {
+                return;
+            }
+
+            // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+            echo $configElement;
+
+            /* Reports a widget script that cannot be loaded from the ComfinoPay CDN (no fallback: the widget is
+               informational). The emergency script is a dependency, so it is printed before the widget script. */
+            // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+            echo self::renderEmergencyConfigElement(false);
+
+            self::enqueueEmergencyAssets(false);
+
+            wp_enqueue_script(
+                'comfino-product-widget',
+                ConfigManager::getProductWidgetScriptUrl(),
+                ['comfino-emergency'],
+                null,
+                true
+            );
+        }
     }
 
     public static function install(): void
@@ -199,6 +225,16 @@ final class Main
         // Initialize default configuration values on first activation.
         $resultStats = self::initDefaultConfiguration();
 
+        // Orders placed from now on must carry the amount sent to ComfinoPay before they can be marked paid.
+        AmountCheck::markStart();
+
+        // Outbound request queue: its table and the recurring drain.
+        $resultStats['operations'][] = [
+            'name' => 'queue_table_created',
+            'success' => QueueBootstrap::ensureTable(true),
+        ];
+        QueueBootstrap::ensureDrainScheduled(true);
+
         self::createInstallLog(print_r($resultStats, true));
     }
 
@@ -206,40 +242,69 @@ final class Main
     {
         self::$pluginDirectory = $pluginDirectory;
 
-        ErrorLogger::init();
+        /* WordPress runs uninstall.php for an inactive plugin, often after WooCommerce was deactivated or deleted. Without
+           WooCommerce, ConfigManager, ApiClient and PaymentGateway can't be loaded (they depend on WC_Payment_Gateway),
+           so the steps below don't use them. */
+        if (class_exists('WC_Payment_Gateway', false)) {
+            ErrorLogger::init();
+        }
+
+        /* Created before the settings are deleted: the removal notice needs the API key. A shop that never configured
+           the service is not reported at all (WordPress.org guideline 7). */
+        $removalNotifier = PluginRemovalNotifier::create($pluginDirectory . DIRECTORY_SEPARATOR . 'comfino-payment-gateway.php');
 
         // 1. Delete configuration values.
-        ConfigManager::deleteConfigurationValues();
+        delete_option(PluginRemovalNotifier::SETTINGS_OPTION);
 
         // 2. Delete options and transients.
         delete_option('comfino_plugin_current_version');
+        delete_option(ConfigurationAuditTrail::OPTION_NAME);
+        delete_option(SignatureFailureCounter::OPTION_NAME);
+        delete_option(AmountCheck::OPTION_SINCE);
+
+        ApiHealth::clear();
+        UpdateNoticeLog::clear();
+        // Release check state, cached release and scheduled check.
+        ReleaseCheck::clear();
+
         delete_transient('comfino_plugin_updated');
         delete_transient('comfino_plugin_prev_version');
         delete_transient('comfino_plugin_updated_at');
 
         // 3. Notify ComfinoPay API about plugin removal.
-        ApiClient::getInstance()->notifyPluginRemoval();
+        if ($removalNotifier !== null) {
+            $removalNotifier->notify();
+        }
+
+        /* Request queue: scheduled drain, table and schema version. $wpdb and WP-Cron only (QueueBootstrap::uninstall()
+           needs no WooCommerce). Waiting cancellations and reports are dropped with the table. */
+        QueueBootstrap::uninstall();
 
         /* 4. Delete logs and cache. WordPress normally deletes the plugin folder afterwards, but not when that fails or
-           with "wp plugin uninstall --skip-delete" - leave no shop data behind in that case either. The uninstall log is
-           no longer written into the plugin directory. */
-        DebugLogger::clearLogs();
-        ErrorLogger::clearLogs();
+           with "wp plugin uninstall --skip-delete" - leave no shop data behind in that case either. The log files are
+           removed directly (debug, error, install and upgrade logs): ErrorLogger needs WooCommerce. The WooCommerce
+           log entries can only be removed while WooCommerce is loaded. */
+        self::deleteDirectoryContents(self::getVarPath() . DIRECTORY_SEPARATOR . 'log', ['index.php', '.htaccess']);
 
-        foreach ([self::INSTALL_LOG_FILENAME, self::UPGRADE_LOG_FILENAME, self::UNINSTALL_LOG_FILENAME] as $logFileName) {
-            $logPath = FileUtils::buildPathFromComponents([self::getVarPath(), 'log', $logFileName]);
-
-            if (FileUtils::exists($logPath)) {
-                wp_delete_file($logPath);
-            }
-        }
+        WooCommerceLogHandler::clear(WooCommerceLogHandler::DEBUG_SOURCE);
+        WooCommerceLogHandler::clear(WooCommerceLogHandler::ERROR_SOURCE);
 
         // CacheManager is not initialised during uninstall: remove the cache directories directly.
         self::deleteDirectoryContents(self::getCacheRootPath() . DIRECTORY_SEPARATOR . 'cache', ['index.php', '.htaccess']);
     }
 
-    public static function renderPaywallIframe(\WC_Cart $cart, float $total, bool $isPaymentBlock): string
-    {
+    /**
+     * Paywall container and checkout config. On the order-pay page the paywall is for the order being paid (its total
+     * and items), never for the session cart.
+     *
+     * @param \WC_Order|null $order Order paid on the order-pay page, null on the regular checkout
+     */
+    public static function renderPaywallIframe(
+        ?\WC_Cart $cart,
+        float $total,
+        bool $isPaymentBlock,
+        ?\WC_Order $order = null
+    ): string {
         static $rendered = false;
 
         /* Prevent duplicate render when page-builders (Elementor etc.) call payment_fields() more than once per
@@ -248,7 +313,11 @@ final class Main
             return '';
         }
 
-        if (!self::paymentIsAvailable($cart)) {
+        if ($cart === null && $order === null) {
+            return '';
+        }
+
+        if (!self::paymentIsAvailable($cart, $order)) {
             DebugLogger::logEvent(
                 '[PAYWALL]',
                 'renderPaywallIframe: paymentIsAvailable=FALSE or preparePaywallIframe=NULL'
@@ -271,7 +340,7 @@ final class Main
             $shopCart = null;
 
             try {
-                $shopCart = OrderManager::getShopCart($cart);
+                $shopCart = self::getCheckoutShopCart($cart, $order);
                 $allowedProductTypes = SettingsManager::getAllowedProductTypes(
                     ProductTypesListTypeEnum::LIST_TYPE_PAYWALL,
                     $shopCart
@@ -287,7 +356,7 @@ final class Main
                 SettingsManager::getProductTypes(ProductTypesListTypeEnum::LIST_TYPE_PAYWALL, false, true)
             );
 
-            $loanAmount = $shopCart !== null ? $shopCart->getTotalAmount() : (int) round($cart->get_total('edit') * 100);
+            $loanAmount = $shopCart !== null ? $shopCart->getTotalAmount() : (int) round($total * 100);
 
             $cartPayload = null;
 
@@ -299,11 +368,18 @@ final class Main
                 }
             }
 
+            // Shoppers cannot load the ComfinoPay CDN: the checkout starts in emergency mode.
+            $sdkUnavailable = SdkAvailability::isUnavailable();
+
+            /* Local fallback for shoppers who cannot load the ComfinoPay CDN (usually already in the page head through
+               enqueueCheckoutEmergencyAssets()): a dependency of the checkout script, so it always runs before it. */
+            self::enqueueEmergencyAssets(true);
+
             wp_enqueue_style('comfino-item-gate', ConfigManager::getCheckoutCssUrl());
             wp_enqueue_script(
                 'comfino-checkout',
                 ConfigManager::getCheckoutScriptUrl(),
-                [],
+                ['comfino-emergency'],
                 null,
                 ['in_footer' => true]
             );
@@ -330,6 +406,7 @@ final class Main
                 'loggingToken' => $loggingToken,
                 'trackId' => $trackId,
                 'trackingConsent' => ConfigManager::isPaywallTrackingEnabled(),
+                'consentControl' => ConfigManager::isConsentControlEnabled(),
                 'loanAmount' => $loanAmount,
                 'paymentMethodAuth' => ConfigManager::getPaywallLogoAuthHash(),
                 'paymentMethodLabel' => ConfigManager::getPaymentMethodLabel(),
@@ -350,7 +427,11 @@ final class Main
                 'flags' => ConfigManager::getRemoteFlags() ?: null,
                 // Forwarded as received (raw PROMO included): the SDK interprets the attributes and gates on `flags`.
                 'flagAttributes' => ConfigManager::getCheckoutFlagAttributes() ?: null,
+                // Read by the emergency script (the SDK ignores it). Kept in sync with the Blocks payment method data.
+                'sdkUnavailable' => $sdkUnavailable,
             ];
+
+            $emergencyConfig = self::getEmergencyConfig(true, $sdkUnavailable);
 
             DebugLogger::logEvent(
                 '[PAYWALL]', 'renderPaywallIframe registered scripts.',
@@ -364,13 +445,125 @@ final class Main
             [
                 'comfino_total_amount' => $loanAmount ?? 0,
                 'comfino_checkout_config' => $comfinoConfig ?? null,
+                'comfino_emergency_config' => $emergencyConfig ?? null,
             ],
             !$isPaymentBlock
         );
     }
 
-    public static function paymentIsAvailable(?\WC_Cart $cart): bool
+    /**
+     * Settings of the local emergency script (comfino-emergency.js), which keeps ComfinoPay selectable when shoppers
+     * cannot load the ComfinoPay CDN and reports the failure to the shop.
+     *
+     * @param bool $checkout True on the checkout and order-pay pages, false on the product page
+     * @param bool $sdkUnavailable The shop already knows that shoppers cannot load the CDN
+     *
+     * @return array{checkout: bool, sdkUnavailable: bool, statusUrl: string, logoUrl?: string}
+     */
+    public static function getEmergencyConfig(bool $checkout, bool $sdkUnavailable): array
     {
+        $config = [
+            'checkout' => $checkout,
+            'sdkUnavailable' => $sdkUnavailable,
+            'statusUrl' => ApiService::getEndpointUrl('sdkStatus'),
+        ];
+
+        if ($checkout) {
+            $config['logoUrl'] = self::getLocalLogoUrl();
+        }
+
+        return $config;
+    }
+
+    /**
+     * The emergency script settings as a JSON element. On the product page the flag is always false: the page may be
+     * served from a full-page cache, and the widget has no fallback, so the script only reports a failed load.
+     */
+    public static function renderEmergencyConfigElement(bool $checkout): string
+    {
+        try {
+            $config = self::getEmergencyConfig($checkout, $checkout && SdkAvailability::isUnavailable());
+        } catch (\Throwable $e) {
+            return '';
+        }
+
+        return '<script type="application/json" id="comfino-emergency-config">' .
+            self::encodeCheckoutConfig($config) . '</script>';
+    }
+
+    /**
+     * JSON for a `<script type="application/json">` element: hex-encoded like the checkout and widget configs, so a
+     * value (e.g. "</script>") can't close the element.
+     */
+    public static function encodeCheckoutConfig(array $config): string
+    {
+        return (string) wp_json_encode(
+            $config,
+            JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT | JSON_UNESCAPED_SLASHES
+        );
+    }
+
+    /**
+     * Local copy of the ComfinoPay logo, used when the CDN copy cannot be loaded.
+     */
+    public static function getLocalLogoUrl(): string
+    {
+        global $comfino_payment_gateway;
+
+        return rtrim($comfino_payment_gateway->plugin_url(), '/') . '/resources/img/comfino_logo.svg';
+    }
+
+    /**
+     * Adds the local emergency script (and on the checkout its stylesheet). In the page head when called before
+     * wp_head, else in the footer before the CDN scripts that depend on it.
+     */
+    public static function enqueueEmergencyAssets(bool $withStylesheet): void
+    {
+        wp_enqueue_script(
+            'comfino-emergency',
+            FrontendManager::getLocalScriptUrl('comfino-emergency.min.js'),
+            [],
+            PaymentGateway::VERSION,
+            false
+        );
+
+        if ($withStylesheet) {
+            wp_enqueue_style(
+                'comfino-emergency',
+                FrontendManager::getLocalStyleUrl('comfino-emergency.css'),
+                [],
+                PaymentGateway::VERSION
+            );
+        }
+    }
+
+    /**
+     * wp_enqueue_scripts: the emergency assets in the head of the checkout and order-pay pages (classic and Blocks),
+     * before the ComfinoPay CDN files, so a failed CDN load is caught from the first paint.
+     */
+    public static function enqueueCheckoutEmergencyAssets(): void
+    {
+        try {
+            if (function_exists('is_checkout') && is_checkout() &&
+                !(function_exists('is_order_received_page') && is_order_received_page()) &&
+                ConfigManager::isEnabled() && !empty(ConfigManager::getApiKey())
+            ) {
+                self::enqueueEmergencyAssets(true);
+            }
+        } catch (\Throwable $e) {
+            // The assets are enqueued again with the payment fields.
+        }
+    }
+
+    /**
+     * Whether the ComfinoPay payment is offered: plugin configured, and payment possible for the cart (or for the order
+     * paid on the order-pay page, which replaces the session cart there).
+     */
+    public static function paymentIsAvailable(?\WC_Cart $cart, ?\WC_Order $order = null): bool
+    {
+        /* Service mode is a soft-launch toggle, not a security control: the payment is hidden from shoppers and shown
+           to anyone who sets the COMFINO_SERVICE_SESSION=ACTIVE cookie (ComfinoPay support or the merchant testing the
+           integration). The cookie value is public by design; it gives no access beyond seeing the payment option. */
         if (ConfigManager::isServiceMode()) {
             if (isset($_COOKIE['COMFINO_SERVICE_SESSION']) && $_COOKIE['COMFINO_SERVICE_SESSION'] === 'ACTIVE') {
                 DebugLogger::logEvent('[PAYWALL]', 'paymentIsAvailable: service mode is active.');
@@ -385,12 +578,23 @@ final class Main
             return false;
         }
 
-        if ($cart === null || !did_action('wp_loaded')) {
+        /* ComfinoPay has not answered several times in a row: withdraw the payment option for a few minutes instead of
+           offering a payment that cannot load (ApiHealth circuit). */
+        if (ApiHealth::isCircuitOpen()) {
+            DebugLogger::logEvent(
+                '[PAYWALL]',
+                'paymentIsAvailable: ComfinoPay API unreachable, payment option withdrawn.'
+            );
+
+            return false;
+        }
+
+        if ($order === null && ($cart === null || !did_action('wp_loaded'))) {
             return true;
         }
 
         try {
-            $shopCart = OrderManager::getShopCart($cart);
+            $shopCart = self::getCheckoutShopCart($cart, $order);
             $allowedProductTypes = SettingsManager::getAllowedProductTypes(
                 ProductTypesListTypeEnum::LIST_TYPE_PAYWALL,
                 $shopCart
@@ -419,6 +623,67 @@ final class Main
         );
 
         return $paymentIsAvailable;
+    }
+
+    /**
+     * The ComfinoPay cart of a checkout: built from the order when one is paid (order-pay page, payment of an existing
+     * order), else from the session cart.
+     *
+     * @throws \InvalidArgumentException If the total is negative
+     */
+    public static function getCheckoutShopCart(?\WC_Cart $cart, ?\WC_Order $order = null): Cart
+    {
+        if ($order !== null) {
+            return OrderManager::getShopCartFromOrder($order);
+        }
+
+        if ($cart === null) {
+            throw new \InvalidArgumentException('No cart.');
+        }
+
+        return OrderManager::getShopCart($cart);
+    }
+
+    /**
+     * The order paid on the order-pay page (`/checkout/order-pay/{id}/?key=…`), checked as WooCommerce does: the order
+     * exists, the order key of the URL matches and the order still needs payment. Null on any other page.
+     */
+    public static function getOrderPayOrder(): ?\WC_Order
+    {
+        if (!function_exists('is_wc_endpoint_url') || !is_wc_endpoint_url('order-pay')) {
+            return null;
+        }
+
+        $orderId = absint(get_query_var('order-pay'));
+        $orderKey = isset($_GET['key']) && is_string($_GET['key']) ? sanitize_text_field(wp_unslash($_GET['key'])) : '';
+
+        if ($orderId <= 0 || $orderKey === '') {
+            return null;
+        }
+
+        $order = wc_get_order($orderId);
+
+        if (!$order instanceof \WC_Order || !hash_equals((string) $order->get_order_key(), $orderKey) ||
+            !$order->needs_payment()
+        ) {
+            return null;
+        }
+
+        return $order;
+    }
+
+    /**
+     * Whether the current request pays an existing order (order-pay form POST or the order-pay page): the session cart
+     * has nothing to do with it and must be left alone.
+     */
+    public static function isOrderPayRequest(): bool
+    {
+        // phpcs:ignore WordPress.Security.NonceVerification.Missing -- WooCommerce verified the nonce of its pay form.
+        if (isset($_POST['woocommerce_pay'])) {
+            return true;
+        }
+
+        return function_exists('is_wc_endpoint_url') && is_wc_endpoint_url('order-pay');
     }
 
     public static function getVarPath(): string
@@ -495,6 +760,15 @@ final class Main
     public static function getCurrentUrl(): string
     {
         return sanitize_url(wp_unslash($_SERVER['REQUEST_URI'] ?? ''));
+    }
+
+    /**
+     * Path of the current request without the query string, for log and error messages: the query can carry an order
+     * key (`key=wc_order_…`, guest access to the order) or other personal data.
+     */
+    public static function getCurrentPath(): string
+    {
+        return is_string($path = wp_parse_url(self::getCurrentUrl(), PHP_URL_PATH)) ? $path : '';
     }
 
     /**
@@ -599,6 +873,12 @@ final class Main
         // 2. Clear configuration and frontend cache.
         CacheManager::getCachePool()->clear();
 
+        // 3. Create the request queue table if it is missing (interrupted upgrade, files replaced by hand).
+        $resultStats['operations'][] = [
+            'name' => 'queue_table_created',
+            'success' => QueueBootstrap::ensureTable(true),
+        ];
+
         return $resultStats;
     }
 
@@ -620,6 +900,49 @@ final class Main
     public static function readUninstallLog(): string
     {
         return self::readLog(self::UNINSTALL_LOG_FILENAME);
+    }
+
+    /**
+     * Reports a storefront rendering failure through FrontendManager::processError(). When that class can't be used
+     * (files of different releases), writes to the PHP error log instead, at most once an hour.
+     */
+    private static function reportRenderingError(string $errorPrefix, \Throwable $e): void
+    {
+        $errorHandler = self::$renderingErrorHandler;
+
+        if (class_exists($errorHandler)) {
+            try {
+                $errorHandler::processError(
+                    $errorPrefix,
+                    $e,
+                    null,
+                    null,
+                    null,
+                    '[WIDGET]',
+                    OperationContext::WidgetRendering
+                );
+
+                return;
+            } catch (\Throwable $reportingError) {
+                // Fall back to the PHP error log.
+            }
+        }
+
+        if (get_transient(self::RENDERING_ERROR_LOG_TRANSIENT) !== false) {
+            return;
+        }
+
+        set_transient(self::RENDERING_ERROR_LOG_TRANSIENT, time(), self::RENDERING_ERROR_LOG_INTERVAL);
+
+        // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
+        error_log(sprintf(
+            'ComfinoPay: %s: %s: %s in %s:%d',
+            $errorPrefix,
+            get_class($e),
+            $e->getMessage(),
+            $e->getFile(),
+            $e->getLine()
+        ));
     }
 
     private static function createInstallLog(string $logContents): void

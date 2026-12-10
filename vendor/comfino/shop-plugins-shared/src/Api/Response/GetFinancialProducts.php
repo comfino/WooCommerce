@@ -10,6 +10,9 @@ use Comfino\Api\Dto\Payment\LoanTypeEnum;
 
 class GetFinancialProducts extends Base
 {
+    /**
+     * @var FinancialProduct[]
+     */
     public $financialProducts;
 
     /**

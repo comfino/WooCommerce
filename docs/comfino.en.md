@@ -29,13 +29,17 @@ Configuration parameter fields:
 * **Production environment API key** — a unique access key that allows the module to communicate with the ComfinoPay API (you will receive it from a ComfinoPay representative)
 * **Custom payment label** — switch enabling a custom payment label text; when disabled, the checkout item label is built from the payment label product types selected instead
 * **Payment text** — label displayed for ComfinoPay in the checkout payment method list (used only when the custom payment label is enabled)
-* **Payment label product types** — financial product types whose names are shown in the checkout payment method label when the custom payment label is disabled (up to two financial product types can be selected)
+* **Payment label product types** — financial product types whose names are shown in the checkout payment method label when the custom payment label is disabled; the names of all selected types are shown, separated by commas
 * **Minimal amount in cart** — amount above which the ComfinoPay payment and widget will be displayed
 * **Cart value limits per financial product type** — optional minimum/maximum cart value limits for each financial product type, applied on top of the global minimal cart amount
 * **Order number** — Use customer-visible order reference instead of numeric order ID for ComfinoPay API integration. New orders only.
 
+The saved API keys are never displayed. Below each key field you see the last four characters of the saved key. Leave the field empty to keep the saved key, or enter a new key to replace it: a new key is checked with ComfinoPay before it is saved, and an invalid key is not saved. The test environment key (in the `"DEVELOPER SETTINGS"` tab) can be removed with the "Remove saved key" checkbox.
+
 **Paywall settings**
 * **Direct redirect mode** — Do not display the ComfinoPay paywall. Disables the automatic display of the paywall on the payment summary, allowing you to proceed to the application without having to select one of ComfinoPay's financial products.
+* **Paywall statistics** — lets the ComfinoPay product widget and the paywall in the checkout report their views and shopper interactions (e.g. offer and installment changes) to ComfinoPay. These statistics help optimize the widget and the paywall and thus increase sales. Linking product page visits with the checkout additionally requires the shopper's consent to analytics cookies in your shop. Off by default; only the shop administrator can turn it on
+* **Statistics consent for shoppers** — shows a ComfinoPay checkbox next to the widget and the ComfinoPay payment option, with which shoppers allow or refuse the shopper journey statistics themselves; the decision is kept in the shopper's browser for 12 months and can be changed at any time. Works only with paywall statistics on. Leave it off when your shop has its own cookie consent banner that passes the decision to ComfinoPay (e.g. through the WP Consent API): its answer always takes precedence and hides the checkbox
 * **Custom paywall CSS style** — Link to a CSS file with styles that override the paywall's appearance (only absolute addresses from the store's domain are accepted).
 
 <img src="images/en/configuration1.png" alt="Configuration" width="1000">
@@ -130,6 +134,14 @@ There is also an option to clear the error log as well as the list of internal o
 
 <img src="images/en/configuration6b.png" alt="Configuration" width="1000">
 
+The state section below the technical information shows:
+* **Connection and request queue** — the last successful connection to ComfinoPay, failed connections in a row, the order cancellations and error reports waiting to be sent, the next scheduled sending and the result of the last one. If ComfinoPay does not answer several times in a row, the ComfinoPay payment option is hidden from the checkout for a few minutes and comes back on its own. If waiting cancellations are on hold because ComfinoPay rejected the API key, check the key in the payment settings; a notice about it is also shown on the WordPress dashboard and the WooCommerce orders screen until the cancellations are sent.
+* **Plugin files** — whether all plugin files come from the same release. If they do not (for example after an interrupted upload), upload the plugin package again.
+* **New release check** — when the plugin last asked ComfinoPay for a new release, when it asks next and how many checks in a row failed.
+* **Rejected signed requests** — how many requests with an invalid or missing signature the plugin rejected, when the last one came and for which address. A few rejections can follow an API key change; many of them may mean that someone is sending forged requests to the shop.
+* **Orders submitted without the selected financing offer** — orders sent with the default financing offer because the customer's selection did not reach the shop (for example with a custom checkout template) or the payment window could not be loaded.
+* **Remote configuration changes** — the last 50 settings changes made by ComfinoPay (for technical support), newest first, with the old and the new value.
+
 The **Plugin reset** section allows you to restore the module to its initial configuration without losing any data or individual business settings.\
 The reset operation performs the following actions:
 * Adds missing configuration options – supplements the configuration with missing settings while retaining existing values.
@@ -185,7 +197,20 @@ In this mode, the plugin uses the key from the `"DEVELOPER SETTINGS"` tab to com
         * postal code
         * city
         * country code
-* If your shop sends a Content Security Policy (CSP) header, allow the ComfinoPay hosts: `script-src`, `connect-src` and `img-src` must include `https://sdk.comfino.pl`, and `frame-src`, `connect-src` and `img-src` must include `https://api-ecommerce.comfino.pl` (the API host also serves the payment method logo). In the test environment use `https://sdk.craty.pl` and `https://api-ecommerce.craty.pl` instead.
+* Order cancellations are sent to ComfinoPay at once. If ComfinoPay cannot be reached, the cancellation waits in the shop's database and is sent again automatically: by a scheduled task every few minutes (WooCommerce Action Scheduler, which runs on WP-Cron, so it needs visits to the shop), after the next status update from ComfinoPay, or on a call to `/wp-json/comfino/processqueue`. Error reports for ComfinoPay wait and are sent in the same way. A cancellation that still cannot be sent after 30 days is removed. On a shop with little traffic, call the address from a system cron, for example every 5 minutes. The call is a `POST` with the JSON body `{"timestamp": <current Unix time>}`, signed in the `CR-HMAC-Signature` header with HMAC-SHA3-256 of the body, keyed with the API key the plugin uses (the test environment key in test mode), written as 64 lowercase hex characters; the timestamp must be within 5 minutes of the shop's clock:
+
+```sh
+BODY="{\"timestamp\":$(date +%s)}"
+SIGNATURE=$(printf '%s' "$BODY" | openssl dgst -sha3-256 -hmac "$COMFINO_API_KEY" | sed 's/^.* //')
+curl -s -X POST -H 'Content-Type: application/json' -H "CR-HMAC-Signature: $SIGNATURE" \
+    --data "$BODY" https://your-shop.example/wp-json/comfino/processqueue
+```
+
+* The ComfinoPay payment window and widget are loaded from the ComfinoPay servers. If a customer's browser cannot load them (for example during an outage), ComfinoPay stays available as a simple payment method: the order is sent with the default financing offer, the customer chooses the financing on the ComfinoPay website, and the order gets a private note explaining it. Other payment methods are not affected. The shop tells ComfinoPay about such an outage at most once every few minutes, not for every customer.
+* Once a day the plugin asks ComfinoPay whether a new plugin version is available. With that request it also tells ComfinoPay how the update notice was used: on which days it was shown, whether its release notes were opened or the notice was closed, and when the plugin was updated. Only dates and counts are sent, no data about your staff. The check can be turned off with the `COMFINO_DISABLE_RELEASE_CHECK` constant (in `wp-config.php`) or the `comfino_release_check_enabled` filter.
+* If your shop sends a Content Security Policy (CSP) header, allow the ComfinoPay hosts: `script-src`, `connect-src` and `img-src` must include `https://sdk.comfino.pl`, and `frame-src`, `connect-src` and `img-src` must include `https://api-ecommerce.comfino.pl` (the API host also serves the payment method logo). In the test environment use `https://sdk.craty.pl` and `https://api-ecommerce.craty.pl` instead. The ComfinoPay scripts need no CSP nonce: the `comfino_csp_script_nonce` filter was removed in 4.5.0.
+* Security model: scripts on the shop pages (themes, other plugins, tag managers) run with the same rights as the ComfinoPay scripts, so add only scripts you trust. The plugin does not rely on what the browser sends: the order amount, the products and the selected financing offer are checked on the server before the order is sent to ComfinoPay, and the amount is checked again before an order is marked as paid.
+* Product pages may be served from a page cache (WP Rocket, W3 Total Cache, LiteSpeed Cache, Cloudflare and others): the ComfinoPay widget reads the shopper's own values (price, cart, statistics identifiers) from `/wp-json/comfino/widgetsession` (`/?rest_route=/comfino/widgetsession` without pretty permalinks). No cache, CDN or server rule may cache this address, nor `/wp-json/comfino/sdkstatus` and `/wp-json/comfino/processqueue`; the plugin sends them with `Cache-Control: no-store`.
 * The plugin protects its log and cache directory (`wp-content/plugins/comfino-payment-gateway/var/`) with `.htaccess` files, which only Apache reads. On Nginx, deny access to that directory yourself, for example:
 
 ```nginx

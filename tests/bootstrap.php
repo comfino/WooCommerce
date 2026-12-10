@@ -57,6 +57,13 @@ namespace {
         }
     }
 
+    if (!function_exists('esc_html__')) {
+        function esc_html__($text, $domain = 'default'): string
+        {
+            return esc_html(__($text, $domain));
+        }
+    }
+
     if (!function_exists('sanitize_text_field')) {
         function sanitize_text_field($str): string
         {
@@ -155,6 +162,11 @@ namespace {
     if (!function_exists('apply_filters')) {
         function apply_filters($hook_name, $value)
         {
+            // Tests can override a filter with a callable in $GLOBALS['comfino_test_filters'][$hook_name].
+            if (isset($GLOBALS['comfino_test_filters'][$hook_name])) {
+                return $GLOBALS['comfino_test_filters'][$hook_name]($value);
+            }
+
             return $value;
         }
     }
@@ -214,6 +226,11 @@ namespace {
                 return false;
             }
 
+            // Tests can register prepared orders through $GLOBALS['comfino_test_orders'][$order_id].
+            if ((is_int($order_id) || is_string($order_id)) && isset($GLOBALS['comfino_test_orders'][$order_id])) {
+                return $GLOBALS['comfino_test_orders'][$order_id];
+            }
+
             // Simulate order not found for specific IDs and non-standard order numbers.
             if ($order_id === 999 || $order_id === '999' || $order_id === 'NON_EXISTENT_ORDER' || $order_id === 'ORD-00123') {
                 return false;
@@ -263,7 +280,149 @@ namespace {
     if (!function_exists('is_admin')) {
         function is_admin(): bool
         {
-            return false;
+            // Tests simulate an admin panel request through $GLOBALS['comfino_test_is_admin'].
+            return !empty($GLOBALS['comfino_test_is_admin']);
+        }
+    }
+
+    if (!function_exists('wp_doing_ajax')) {
+        function wp_doing_ajax(): bool
+        {
+            // Tests simulate an admin-ajax request (e.g. Heartbeat) through $GLOBALS['comfino_test_doing_ajax'].
+            return !empty($GLOBALS['comfino_test_doing_ajax']);
+        }
+    }
+
+    if (!function_exists('wp_doing_cron')) {
+        function wp_doing_cron(): bool
+        {
+            // Tests simulate a WP-Cron request through $GLOBALS['comfino_test_doing_cron'].
+            return !empty($GLOBALS['comfino_test_doing_cron']);
+        }
+    }
+
+    if (!function_exists('current_user_can')) {
+        function current_user_can($capability, ...$args): bool
+        {
+            // Capabilities of the current user: $GLOBALS['comfino_test_user_caps'] (none by default).
+            return in_array($capability, $GLOBALS['comfino_test_user_caps'] ?? [], true);
+        }
+    }
+
+    if (!function_exists('get_current_user_id')) {
+        function get_current_user_id(): int
+        {
+            return 1;
+        }
+    }
+
+    if (!function_exists('wp_create_nonce')) {
+        function wp_create_nonce($action = -1): string
+        {
+            return 'test-nonce-' . $action;
+        }
+    }
+
+    if (!function_exists('wp_verify_nonce')) {
+        function wp_verify_nonce($nonce, $action = -1)
+        {
+            return $nonce === wp_create_nonce($action) ? 1 : false;
+        }
+    }
+
+    if (!function_exists('get_user_meta')) {
+        function get_user_meta($user_id, $key = '', $single = false)
+        {
+            return $GLOBALS['comfino_test_user_meta'][$user_id][$key] ?? ($single ? '' : []);
+        }
+    }
+
+    if (!function_exists('update_user_meta')) {
+        function update_user_meta($user_id, $meta_key, $meta_value, $prev_value = '')
+        {
+            $GLOBALS['comfino_test_user_meta'][$user_id][$meta_key] = $meta_value;
+
+            return true;
+        }
+    }
+
+    if (!function_exists('wp_send_json_success')) {
+        // JSON answers are recorded in $GLOBALS['comfino_test_json_responses'] instead of ending the request.
+        function wp_send_json_success($value = null, $status_code = null, $flags = 0): void
+        {
+            $GLOBALS['comfino_test_json_responses'][] = ['success' => true, 'data' => $value, 'status' => $status_code];
+        }
+    }
+
+    if (!function_exists('wp_send_json_error')) {
+        function wp_send_json_error($value = null, $status_code = null, $flags = 0): void
+        {
+            $GLOBALS['comfino_test_json_responses'][] = [
+                'success' => false,
+                'data' => $value,
+                'status' => $status_code,
+            ];
+        }
+    }
+
+    if (!function_exists('wp_rand')) {
+        function wp_rand($min = null, $max = null): int
+        {
+            return mt_rand((int) $min, (int) $max);
+        }
+    }
+
+    // WP-Cron single events: $GLOBALS['comfino_test_cron_events'] maps hook names to timestamps.
+    if (!function_exists('wp_schedule_single_event')) {
+        function wp_schedule_single_event($timestamp, $hook, $args = [], $wp_error = false): bool
+        {
+            $GLOBALS['comfino_test_cron_events'][$hook] = (int) $timestamp;
+
+            return true;
+        }
+    }
+
+    // Recurring WP-Cron events: recorded in $GLOBALS['comfino_test_cron_events'] (hook => timestamp) and
+    // $GLOBALS['comfino_test_cron_recurrences'] (hook => schedule name).
+    if (!function_exists('wp_schedule_event')) {
+        function wp_schedule_event($timestamp, $recurrence, $hook, $args = [], $wp_error = false): bool
+        {
+            $GLOBALS['comfino_test_cron_events'][$hook] = (int) $timestamp;
+            $GLOBALS['comfino_test_cron_recurrences'][$hook] = (string) $recurrence;
+
+            return true;
+        }
+    }
+
+    // Current admin screen: $GLOBALS['comfino_test_current_screen'] (screen ID), none by default.
+    if (!function_exists('get_current_screen')) {
+        function get_current_screen()
+        {
+            return isset($GLOBALS['comfino_test_current_screen'])
+                ? (object) ['id' => (string) $GLOBALS['comfino_test_current_screen']]
+                : null;
+        }
+    }
+
+    if (!defined('ARRAY_A')) {
+        define('ARRAY_A', 'ARRAY_A');
+    }
+
+    if (!function_exists('wp_next_scheduled')) {
+        function wp_next_scheduled($hook, $args = [])
+        {
+            return $GLOBALS['comfino_test_cron_events'][$hook] ?? false;
+        }
+    }
+
+    if (!function_exists('wp_clear_scheduled_hook')) {
+        function wp_clear_scheduled_hook($hook, $args = [], $wp_error = false): int
+        {
+            $cleared = isset($GLOBALS['comfino_test_cron_events'][$hook]) ? 1 : 0;
+
+            unset($GLOBALS['comfino_test_cron_events'][$hook]);
+
+            return $cleared;
         }
     }
 
@@ -387,6 +546,12 @@ namespace {
     if (!function_exists('wp_enqueue_script')) {
         function wp_enqueue_script($handle, $src = '', $deps = [], $ver = false, $in_footer = false): void
         {
+            // Tests read the enqueued scripts from $GLOBALS['comfino_test_enqueued']['script'].
+            $GLOBALS['comfino_test_enqueued']['script'][$handle] = [
+                'src' => $src,
+                'deps' => $deps,
+                'in_footer' => $in_footer,
+            ];
         }
     }
 
@@ -400,7 +565,25 @@ namespace {
     if (!function_exists('get_query_var')) {
         function get_query_var($var, $default = '')
         {
-            return $default;
+            // Tests can set query vars (e.g. "order-pay") through $GLOBALS['comfino_test_query_vars'].
+            return $GLOBALS['comfino_test_query_vars'][$var] ?? $default;
+        }
+    }
+
+    if (!function_exists('is_wc_endpoint_url')) {
+        function is_wc_endpoint_url($endpoint = false): bool
+        {
+            // Tests simulate a WooCommerce endpoint page (e.g. "order-pay") through $GLOBALS['comfino_test_wc_endpoint'].
+            $current = $GLOBALS['comfino_test_wc_endpoint'] ?? null;
+
+            return $current !== null && ($endpoint === false || $endpoint === $current);
+        }
+    }
+
+    if (!function_exists('wc_add_notice')) {
+        function wc_add_notice($message, $notice_type = 'success', $data = []): void
+        {
+            $GLOBALS['comfino_test_notices'][] = ['message' => $message, 'type' => $notice_type];
         }
     }
 
@@ -457,9 +640,42 @@ namespace {
         }
     }
 
+    if (!function_exists('did_action')) {
+        function did_action($hook_name): int
+        {
+            return (int) ($GLOBALS['comfino_test_did_actions'][$hook_name] ?? 0);
+        }
+    }
+
+    if (!function_exists('wc_get_logger')) {
+        /* Records WooCommerce logger calls: $GLOBALS['comfino_test_wc_log'] holds [level, message, context] entries,
+           $GLOBALS['comfino_test_wc_log_cleared'] the cleared sources. */
+        function wc_get_logger()
+        {
+            return new class {
+                public function log($level, $message, $context = []): void
+                {
+                    $GLOBALS['comfino_test_wc_log'][] = [$level, $message, $context];
+                }
+
+                public function clear($source = ''): bool
+                {
+                    $GLOBALS['comfino_test_wc_log_cleared'][] = $source;
+
+                    return true;
+                }
+            };
+        }
+    }
+
     if (!function_exists('get_transient')) {
         function get_transient($transient)
         {
+            // $GLOBALS['comfino_test_transients_disabled'] simulates a site where transients are not read back.
+            if (!empty($GLOBALS['comfino_test_transients_disabled'])) {
+                return false;
+            }
+
             return $GLOBALS['comfino_test_transients'][$transient] ?? false;
         }
     }
@@ -467,6 +683,10 @@ namespace {
     if (!function_exists('set_transient')) {
         function set_transient($transient, $value, $expiration = 0): bool
         {
+            if (!empty($GLOBALS['comfino_test_transients_disabled'])) {
+                return true;
+            }
+
             $GLOBALS['comfino_test_transients'][$transient] = $value;
 
             return true;
@@ -500,6 +720,8 @@ namespace {
     if (!function_exists('delete_option')) {
         function delete_option($option): bool
         {
+            unset($GLOBALS['comfino_test_options'][$option]);
+
             return true;
         }
     }
@@ -507,6 +729,8 @@ namespace {
     if (!function_exists('update_option')) {
         function update_option($option, $value, $autoload = null): bool
         {
+            $GLOBALS['comfino_test_options'][$option] = $value;
+
             return true;
         }
     }
@@ -514,14 +738,32 @@ namespace {
     if (!function_exists('get_option')) {
         function get_option($option, $default = false)
         {
-            return $default;
+            return $GLOBALS['comfino_test_options'][$option] ?? $default;
+        }
+    }
+
+    if (!function_exists('get_file_data')) {
+        function get_file_data($file, $default_headers, $context = ''): array
+        {
+            return array_map(static function (): string {
+                return '';
+            }, $default_headers);
+        }
+    }
+
+    if (!function_exists('home_url')) {
+        function home_url($path = '', $scheme = null): string
+        {
+            return 'https://comfino-wc-store.test' . $path;
         }
     }
 
     if (!function_exists('register_rest_route')) {
         function register_rest_route($namespace, $route, $args): bool
         {
-            // Mock implementation.
+            // Registered routes: $GLOBALS['comfino_test_rest_routes']["$namespace$route"] holds the route arguments.
+            $GLOBALS['comfino_test_rest_routes'][$namespace . $route] = $args;
+
             return true;
         }
     }
@@ -661,6 +903,31 @@ namespace {
         {
             public $last_error = '';
             public $postmeta = 'wp_postmeta';
+            public $prefix = 'wp_';
+            public $charset = 'utf8mb4';
+            public $collate = 'utf8mb4_unicode_ci';
+            public $insert_id = 0;
+            public $rows_affected = 0;
+            /** @var string[] Statements run through query() */
+            public $queries = [];
+
+            public function query($query)
+            {
+                $this->queries[] = (string) $query;
+                $this->rows_affected = 0;
+
+                return 0;
+            }
+
+            public function get_charset_collate(): string
+            {
+                return "DEFAULT CHARACTER SET {$this->charset} COLLATE {$this->collate}";
+            }
+
+            public function esc_like($text): string
+            {
+                return addcslashes((string) $text, '_%\\');
+            }
 
             public function db_version(): string
             {
@@ -696,6 +963,7 @@ namespace {
         class WP_REST_Server
         {
             public const READABLE = 'GET';
+            public const CREATABLE = 'POST';
             public const EDITABLE = 'POST';
         }
     }
@@ -708,6 +976,7 @@ namespace {
             private $method = 'GET';
             private $headers = [];
             private $body = '';
+            private $route = '/wp-json/comfino/test';
 
             public function get_params(): array
             {
@@ -739,9 +1008,33 @@ namespace {
                 return $this->body;
             }
 
+            /**
+             * Like WordPress: the name is matched case-insensitively with "-" and "_" as equals, several values are
+             * joined with commas, a missing header is null.
+             */
+            public function get_header($key)
+            {
+                $canonical = static function ($name): string {
+                    return str_replace('-', '_', strtolower((string) $name));
+                };
+
+                foreach ($this->headers as $name => $value) {
+                    if ($canonical($name) === $canonical($key)) {
+                        return implode(',', (array) $value);
+                    }
+                }
+
+                return null;
+            }
+
             public function get_route(): string
             {
-                return '/wp-json/comfino/test';
+                return $this->route;
+            }
+
+            public function set_route($route): void
+            {
+                $this->route = (string) $route;
             }
 
             public function set_param($key, $value): void
@@ -959,6 +1252,21 @@ namespace {
             private $status = 'pending';
             /** @var string[] Notes added during the test. */
             public $notes = [];
+            /* Values of the order a test can set directly. */
+            public $total = 100.0;
+            public $currency = 'PLN';
+            /** @var WC_Order_Item_Product[] */
+            public $line_items = [];
+            /** @var WC_Order_Item_Fee[] */
+            public $fee_items = [];
+            public $shipping_total = 0.0;
+            public $shipping_tax = 0.0;
+            /** @var DateTimeInterface|null */
+            public $date_created;
+            public $order_key = 'wc_order_TESTKEY123';
+            public $needs_payment = true;
+            /** @var int Number of payment_complete() calls. */
+            public $payment_complete_calls = 0;
 
             public function get_id(): int
             {
@@ -992,6 +1300,51 @@ namespace {
                 $this->meta[$key] = $value;
             }
 
+            public function delete_meta_data($key): void
+            {
+                unset($this->meta[$key]);
+            }
+
+            public function get_total($context = 'view')
+            {
+                return $this->total;
+            }
+
+            public function get_currency($context = 'view'): string
+            {
+                return $this->currency;
+            }
+
+            public function get_items($types = 'line_item'): array
+            {
+                return $types === 'fee' ? $this->fee_items : $this->line_items;
+            }
+
+            public function get_shipping_total($context = 'view')
+            {
+                return $this->shipping_total;
+            }
+
+            public function get_shipping_tax($context = 'view')
+            {
+                return $this->shipping_tax;
+            }
+
+            public function get_date_created($context = 'view')
+            {
+                return $this->date_created;
+            }
+
+            public function get_order_key($context = 'view'): string
+            {
+                return $this->order_key;
+            }
+
+            public function needs_payment(): bool
+            {
+                return $this->needs_payment;
+            }
+
             public function save(): int
             {
                 return $this->id;
@@ -1022,6 +1375,7 @@ namespace {
 
             public function payment_complete($transaction_id = ''): bool
             {
+                $this->payment_complete_calls++;
                 $this->status = 'processing';
 
                 return true;
@@ -1030,6 +1384,94 @@ namespace {
             public function set_payment_method($method): void
             {
                 $this->payment_method = $method;
+            }
+        }
+    }
+
+    // Mock WooCommerce order items.
+    if (!class_exists('WC_Order_Item_Product')) {
+        class WC_Order_Item_Product
+        {
+            /** @var WC_Product|false */
+            private $product;
+            private $name;
+            private $quantity;
+            private $total;
+            private $totalTax;
+            private $productId;
+
+            /**
+             * @param WC_Product|false $product
+             */
+            public function __construct($product, string $name, int $quantity, $total, $totalTax, int $productId = 0)
+            {
+                $this->product = $product;
+                $this->name = $name;
+                $this->quantity = $quantity;
+                $this->total = $total;
+                $this->totalTax = $totalTax;
+                $this->productId = $productId;
+            }
+
+            public function get_product()
+            {
+                return $this->product;
+            }
+
+            public function get_name($context = 'view'): string
+            {
+                return $this->name;
+            }
+
+            public function get_quantity($context = 'view'): int
+            {
+                return $this->quantity;
+            }
+
+            public function get_total($context = 'view')
+            {
+                return $this->total;
+            }
+
+            public function get_total_tax($context = 'view')
+            {
+                return $this->totalTax;
+            }
+
+            public function get_product_id($context = 'view'): int
+            {
+                return $this->productId;
+            }
+        }
+    }
+
+    if (!class_exists('WC_Order_Item_Fee')) {
+        class WC_Order_Item_Fee
+        {
+            private $name;
+            private $total;
+            private $totalTax;
+
+            public function __construct(string $name, $total, $totalTax = 0)
+            {
+                $this->name = $name;
+                $this->total = $total;
+                $this->totalTax = $totalTax;
+            }
+
+            public function get_name($context = 'view'): string
+            {
+                return $this->name;
+            }
+
+            public function get_total($context = 'view')
+            {
+                return $this->total;
+            }
+
+            public function get_total_tax($context = 'view')
+            {
+                return $this->totalTax;
             }
         }
     }
@@ -1167,6 +1609,9 @@ namespace {
     if (!function_exists('wp_enqueue_style')) {
         function wp_enqueue_style($handle, $src = '', $deps = [], $ver = false, $media = 'all'): bool
         {
+            // Tests read the enqueued stylesheets from $GLOBALS['comfino_test_enqueued']['style'].
+            $GLOBALS['comfino_test_enqueued']['style'][$handle] = ['src' => $src, 'deps' => $deps];
+
             return true;
         }
     }

@@ -52,6 +52,7 @@ class ServerRequest extends Request implements ServerRequestInterface
     /**
      * @param string|null $method
      * @param string|UriInterface|null $uri
+     * @param array<string, string|string[]>|null $headers
      * @param StreamInterface|null $body
      * @param string|null $requestTarget
      * @param string|null $protocolVersion

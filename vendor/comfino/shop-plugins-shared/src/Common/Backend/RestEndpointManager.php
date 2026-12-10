@@ -53,8 +53,14 @@ final class RestEndpointManager
     
     public const MIN_API_KEY_LENGTH = 16;
 
+    /**
+     * @var array<string, self>
+     */
     private static $instances = [];
 
+    /**
+     * @var RestEndpointInterface[]
+     */
     private $registeredEndpoints = [];
 
     /**
@@ -65,6 +71,11 @@ final class RestEndpointManager
      * @var string|null
      */
     private $calculatedCrSignature;
+
+    /**
+     * @var bool
+     */
+    private $requestVerified = false;
 
     /**
      * @param string $platformName
@@ -226,7 +237,7 @@ final class RestEndpointManager
     }
 
     /**
-     * @return array<string,
+     * @return array<string, array{url: string, methods: array}>
      */
     public function getRegisteredEndpoints(): array
     {
@@ -249,6 +260,8 @@ final class RestEndpointManager
      */
     public function processRequest(?string $endpointName = null, ?ServerRequestInterface $serverRequest = null): ResponseInterface
     {
+        $this->requestVerified = false;
+
         if ($serverRequest === null) {
             $serverRequest = $this->getServerRequest();
         }
@@ -258,6 +271,8 @@ final class RestEndpointManager
         } catch (HttpErrorExceptionInterface $e) {
             return $this->getPreparedResponse($this->responseFactory->createResponse($e->getStatusCode(), $e->getMessage()));
         }
+
+        $this->requestVerified = true;
 
         if (($endpointName !== null) && ($endpoint = $this->getEndpointByName($endpointName)) !== null) {
             try {
@@ -447,15 +462,19 @@ final class RestEndpointManager
 
     protected function getPreparedResponse(ResponseInterface $response, ?array $responseData = null): ResponseInterface
     {
-        $pluginHeader = "$this->platformName $this->platformVersion, Comfino $this->pluginVersion";
+        if ($this->requestVerified) {
+            $response = $response->withHeader(
+                'Comfino-Plugin',
+                "$this->platformName $this->platformVersion, Comfino $this->pluginVersion"
+            );
+        }
 
         if ($responseData !== null) {
             return $response
                 ->withHeader('Content-Type', 'application/json')
-                ->withHeader('Comfino-Plugin', $pluginHeader)
                 ->withBody($this->streamFactory->createStream($this->serializer->serialize($responseData)));
         }
 
-        return $response->withHeader('Comfino-Plugin', $pluginHeader);
+        return $response;
     }
 }

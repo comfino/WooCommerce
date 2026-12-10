@@ -25,6 +25,7 @@ trait HierarchicalCachePoolTrait
     abstract public function getDirectValue($name);
     /**
      * @param string $key
+     * @param string &$pathKey
      * @return string|array
      */
     protected function getHierarchyKey($key, &$pathKey = null)

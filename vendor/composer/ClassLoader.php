@@ -14,16 +14,22 @@ namespace Composer\Autoload;
 
 class ClassLoader
 {
+    /**
+     * @var \Closure(string):void
+     */
     private static $includeFile;
 
+    /**
+     * @var string|null
+     */
     private $vendorDir;
 
     /**
-     * @var array<string,
+     * @var array<string, array<string, int>>
      */
     private $prefixLengthsPsr4 = array();
     /**
-     * @var array<string,
+     * @var array<string, list<string>>
      */
     private $prefixDirsPsr4 = array();
     /**
@@ -32,7 +38,7 @@ class ClassLoader
     private $fallbackDirsPsr4 = array();
 
     /**
-     * @var array<string,
+     * @var array<string, array<string, list<string>>>
      */
     private $prefixesPsr0 = array();
     /**
@@ -40,24 +46,33 @@ class ClassLoader
      */
     private $fallbackDirsPsr0 = array();
 
+    /**
+     * @var bool
+     */
     private $useIncludePath = false;
 
     /**
-     * @var array<string,
+     * @var array<string, string>
      */
     private $classMap = array();
 
+    /**
+     * @var bool
+     */
     private $classMapAuthoritative = false;
 
     /**
-     * @var array<string,
+     * @var array<string, bool>
      */
     private $missingClasses = array();
 
+    /**
+     * @var string|null
+     */
     private $apcuPrefix;
 
     /**
-     * @var array<string,
+     * @var array<string, self>
      */
     private static $registeredLoaders = array();
 
@@ -71,7 +86,7 @@ class ClassLoader
     }
 
     /**
-     * @return array<string,
+     * @return array<string, list<string>>
      */
     public function getPrefixes()
     {
@@ -83,7 +98,7 @@ class ClassLoader
     }
 
     /**
-     * @return array<string,
+     * @return array<string, list<string>>
      */
     public function getPrefixesPsr4()
     {
@@ -107,7 +122,7 @@ class ClassLoader
     }
 
     /**
-     * @return array<string,
+     * @return array<string, string>
      */
     public function getClassMap()
     {
@@ -115,6 +130,7 @@ class ClassLoader
     }
 
     /**
+     * @param array<string, string> $classMap
      * @return void
      */
     public function addClassMap(array $classMap)
@@ -382,7 +398,7 @@ class ClassLoader
     }
 
     /**
-     * @return array<string,
+     * @return array<string, self>
      */
     public static function getRegisteredLoaders()
     {

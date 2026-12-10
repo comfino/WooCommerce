@@ -28,13 +28,17 @@ Pola parametrów konfiguracyjnych:
 * **Klucz API środowiska produkcyjnego** — unikalny klucz dostępowy umożliwiający komunikację modułu z API ComfinoPay (otrzymasz go od przedstawiciela ComfinoPay)
 * **Niestandardowa etykieta płatności** — przełącznik włączający niestandardowy tekst etykiety płatności; gdy wyłączony, etykieta pozycji płatności w zamówieniu jest budowana na podstawie wybranych rodzajów produktów finansowych
 * **Tekst płatności** — etykieta wyświetlana dla ComfinoPay na liście metod płatności w zamówieniu (używana tylko, gdy niestandardowa etykieta płatności jest włączona)
-* **Rodzaje produktów w etykiecie płatności** — rodzaje produktów finansowych, których nazwy zostaną wyświetlone w etykiecie metody płatności w zamówieniu, gdy niestandardowa etykieta płatności jest wyłączona (do wyboru maksymalnie dwa rodzaje produktów finansowych)
+* **Rodzaje produktów w etykiecie płatności** — rodzaje produktów finansowych, których nazwy zostaną wyświetlone w etykiecie metody płatności w zamówieniu, gdy niestandardowa etykieta płatności jest wyłączona; wyświetlane są nazwy wszystkich wybranych rodzajów, rozdzielone przecinkami
 * **Minimalna kwota w koszyku** — kwota, powyżej której będzie wyświetlana płatność i widget ComfinoPay
 * **Limity wartości koszyka dla poszczególnych typów produktów finansowych** — opcjonalne ograniczenia minimalnej/maksymalnej wartości koszyka dla każdego typu produktu finansowego, stosowane dodatkowo do globalnej minimalnej kwoty w koszyku
 * **Numer zamówienia** — Używaj numeru zamówienia widocznego dla klienta zamiast numerycznego ID zamówienia w komunikacji z API ComfinoPay. Dotyczy tylko nowych zamówień.
 
+Zapisane klucze API nigdy nie są wyświetlane. Pod każdym polem klucza widać cztery ostatnie znaki zapisanego klucza. Pozostaw pole puste, aby zachować zapisany klucz, lub wpisz nowy klucz, aby go zastąpić: nowy klucz jest przed zapisaniem sprawdzany w ComfinoPay, a nieprawidłowy klucz nie zostanie zapisany. Klucz środowiska testowego (w zakładce `"USTAWIENIA DEWELOPERSKIE"`) można usunąć polem wyboru „Usuń zapisany klucz”.
+
 **Ustawienia paywalla**
 * **Tryb bezpośredniego przekierowania** — Nie wyświetlaj paywalla ComfinoPay, wyłącza automatyczne wyświetlanie paywalla na podsumowaniu płatności, pozwalając przejść na wniosek bez potrzeby wyboru jednego z produktów finansowych ComfinoPay.
+* **Statystyki paywalla** — pozwala widgetowi ComfinoPay na stronie produktu oraz paywallowi na stronie składania zamówienia przesyłać do ComfinoPay informacje o swoich odsłonach i interakcjach klientów (np. zmianie oferty lub liczby rat). Statystyki te umożliwiają optymalizację widgetu i paywalla, a tym samym zwiększenie sprzedaży. Powiązanie odwiedzin stron produktów ze stroną składania zamówienia wymaga dodatkowo zgody klienta na analityczne pliki cookie w Twoim sklepie. Domyślnie wyłączone; włączyć je może tylko administrator sklepu
+* **Zgoda klientów na statystyki** — wyświetla pole wyboru ComfinoPay obok widgetu i metody płatności ComfinoPay, w którym klienci sami zezwalają na statystyki ścieżki klienta lub ich odmawiają; decyzja jest zapamiętywana w przeglądarce klienta na 12 miesięcy i można ją w każdej chwili zmienić. Działa tylko przy włączonych statystykach paywalla. Pozostaw wyłączone, jeśli sklep ma własny baner zgód na pliki cookie, który przekazuje decyzję do ComfinoPay (np. przez WP Consent API): jego odpowiedź ma zawsze pierwszeństwo i ukrywa pole wyboru
 * **Niestandardowy styl CSS paywalla** — Odnośnik do pliku CSS ze stylami nadpisującymi wygląd paywalla (akceptowane są tylko adresy bezwzględne z domeny sklepu)
 
 <img src="images/pl/configuration1.png" alt="Konfiguracja" width="1000">
@@ -129,6 +133,14 @@ Jest również opcja wyczyszczenia dziennika błędów, jak i listy operacji wew
 
 <img src="images/pl/configuration6b.png" alt="Konfiguracja" width="1000">
 
+Sekcja stanu pod informacjami technicznymi pokazuje:
+* **Połączenie i kolejka żądań** — ostatnie udane połączenie z ComfinoPay, liczbę nieudanych połączeń z rzędu, anulowania zamówień i raporty błędów oczekujące na wysłanie, termin następnego zaplanowanego wysyłania i wynik ostatniego. Jeśli ComfinoPay kilka razy z rzędu nie odpowie, płatność ComfinoPay jest ukrywana na stronie zamówienia na kilka minut i wraca samoczynnie. Jeśli oczekujące anulowania są wstrzymane, bo ComfinoPay odrzucił klucz API, sprawdź klucz w ustawieniach płatności; komunikat o tym jest też wyświetlany w kokpicie WordPressa i na liście zamówień WooCommerce, dopóki anulowania nie zostaną wysłane.
+* **Pliki wtyczki** — czy wszystkie pliki wtyczki pochodzą z tego samego wydania. Jeśli nie (np. po przerwanym wgrywaniu), wgraj paczkę wtyczki ponownie.
+* **Sprawdzanie nowego wydania** — kiedy wtyczka ostatnio zapytała ComfinoPay o nowe wydanie, kiedy zapyta następnym razem i ile sprawdzeń z rzędu się nie udało.
+* **Odrzucone podpisane żądania** — ile żądań z nieprawidłowym lub brakującym podpisem wtyczka odrzuciła, kiedy przyszło ostatnie i na jaki adres. Kilka odrzuceń może wynikać ze zmiany klucza API; wiele może oznaczać, że ktoś wysyła do sklepu podrobione żądania.
+* **Zamówienia złożone bez wybranej oferty finansowania** — zamówienia wysłane z domyślną ofertą finansowania, bo wybór klienta nie dotarł do sklepu (np. przy niestandardowym szablonie strony zamówienia) albo nie udało się wczytać okna płatności.
+* **Zdalne zmiany konfiguracji** — 50 ostatnich zmian ustawień wprowadzonych przez ComfinoPay (na potrzeby wsparcia technicznego), od najnowszej, ze starą i nową wartością.
+
 Sekcja **Reset wtyczki** służy do przywrócenia wtyczki do stanu początkowej konfiguracji bez utraty danych ani indywidualnych ustawień biznesowych.\
 Operacja resetu wykonuje następujące czynności:
 * Dodaje brakujące opcje konfiguracyjne – uzupełnia konfigurację o brakujące ustawienia, zachowując już istniejące wartości.
@@ -183,7 +195,20 @@ W trybie tym wtyczka używa klucza z zakładki `"USTAWIENIA DEWELOPERSKIE"` do k
         * kod pocztowy
         * miasto
         * kod kraju
-* Jeśli sklep wysyła nagłówek Content Security Policy (CSP), zezwól na hosty ComfinoPay: `script-src`, `connect-src` i `img-src` muszą zawierać `https://sdk.comfino.pl`, a `frame-src`, `connect-src` i `img-src` muszą zawierać `https://api-ecommerce.comfino.pl` (host API udostępnia też logo metody płatności). W środowisku testowym użyj zamiast nich `https://sdk.craty.pl` i `https://api-ecommerce.craty.pl`.
+* Anulowania zamówień są wysyłane do ComfinoPay od razu. Jeśli nie można połączyć się z ComfinoPay, anulowanie czeka w bazie danych sklepu i jest wysyłane ponownie automatycznie: przez zaplanowane zadanie co kilka minut (Action Scheduler WooCommerce, który działa w oparciu o WP-Cron, więc wymaga ruchu w sklepie), po najbliższej aktualizacji statusu od ComfinoPay albo po wywołaniu adresu `/wp-json/comfino/processqueue`. Raporty błędów dla ComfinoPay czekają i są wysyłane w ten sam sposób. Anulowanie, którego nie udało się wysłać przez 30 dni, jest usuwane. W sklepie o małym ruchu wywołuj ten adres z systemowego crona, np. co 5 minut. Wywołanie to żądanie `POST` z treścią JSON `{"timestamp": <bieżący czas Unix>}`, podpisane w nagłówku `CR-HMAC-Signature` skrótem HMAC-SHA3-256 treści, liczonym kluczem API używanym przez wtyczkę (w trybie testowym kluczem środowiska testowego) i zapisanym jako 64 małe znaki szesnastkowe; znacznik czasu może różnić się od zegara sklepu najwyżej o 5 minut:
+
+```sh
+BODY="{\"timestamp\":$(date +%s)}"
+SIGNATURE=$(printf '%s' "$BODY" | openssl dgst -sha3-256 -hmac "$COMFINO_API_KEY" | sed 's/^.* //')
+curl -s -X POST -H 'Content-Type: application/json' -H "CR-HMAC-Signature: $SIGNATURE" \
+    --data "$BODY" https://twoj-sklep.example/wp-json/comfino/processqueue
+```
+
+* Okno płatności i widget ComfinoPay są wczytywane z serwerów ComfinoPay. Jeśli przeglądarka klienta nie może ich wczytać (np. podczas awarii), ComfinoPay pozostaje dostępny jako zwykła metoda płatności: zamówienie jest wysyłane z domyślną ofertą finansowania, klient wybiera finansowanie na stronie ComfinoPay, a zamówienie otrzymuje prywatną notatkę z wyjaśnieniem. Nie ma to wpływu na inne metody płatności. Sklep informuje ComfinoPay o takiej awarii najwyżej raz na kilka minut, a nie przy każdym kliencie.
+* Raz dziennie wtyczka pyta ComfinoPay, czy jest dostępna nowa wersja wtyczki. Wraz z tym zapytaniem przekazuje ComfinoPay, jak był używany komunikat o aktualizacji: w które dni był wyświetlany, czy otwarto informacje o wydaniu lub zamknięto komunikat i kiedy wtyczka została zaktualizowana. Wysyłane są tylko daty i liczby, bez danych o Twoich pracownikach. Sprawdzanie można wyłączyć stałą `COMFINO_DISABLE_RELEASE_CHECK` (w `wp-config.php`) lub filtrem `comfino_release_check_enabled`.
+* Jeśli sklep wysyła nagłówek Content Security Policy (CSP), zezwól na hosty ComfinoPay: `script-src`, `connect-src` i `img-src` muszą zawierać `https://sdk.comfino.pl`, a `frame-src`, `connect-src` i `img-src` muszą zawierać `https://api-ecommerce.comfino.pl` (host API udostępnia też logo metody płatności). W środowisku testowym użyj zamiast nich `https://sdk.craty.pl` i `https://api-ecommerce.craty.pl`. Skrypty ComfinoPay nie potrzebują wartości nonce CSP: filtr `comfino_csp_script_nonce` został usunięty w wersji 4.5.0.
+* Model bezpieczeństwa: skrypty na stronach sklepu (motywy, inne wtyczki, menedżery tagów) działają z tymi samymi uprawnieniami co skrypty ComfinoPay, dlatego dodawaj tylko skrypty, którym ufasz. Wtyczka nie polega na danych wysłanych przez przeglądarkę: kwota zamówienia, produkty i wybrana oferta finansowania są sprawdzane na serwerze przed wysłaniem zamówienia do ComfinoPay, a kwota jest sprawdzana ponownie przed oznaczeniem zamówienia jako opłaconego.
+* Strony produktów mogą być serwowane z pamięci podręcznej stron (WP Rocket, W3 Total Cache, LiteSpeed Cache, Cloudflare i inne): widget ComfinoPay pobiera wartości właściwe dla danego klienta (cenę, koszyk, identyfikatory statystyk) z adresu `/wp-json/comfino/widgetsession` (`/?rest_route=/comfino/widgetsession` bez przyjaznych odnośników). Żadna reguła pamięci podręcznej, CDN ani serwera nie może zapisywać w pamięci podręcznej tego adresu ani adresów `/wp-json/comfino/sdkstatus` i `/wp-json/comfino/processqueue`; wtyczka wysyła je z nagłówkiem `Cache-Control: no-store`.
 * Wtyczka chroni swój katalog logów i pamięci podręcznej (`wp-content/plugins/comfino-payment-gateway/var/`) plikami `.htaccess`, które odczytuje tylko Apache. Na serwerze Nginx zablokuj dostęp do tego katalogu samodzielnie, na przykład:
 
 ```nginx

@@ -20,7 +20,7 @@ class ComposerStaticInit116d5c55f52c1dd381de94d6b503e7ef
     );
 
     public static $prefixLengthsPsr4 = array (
-        'C' => 
+        'C' =>
         array (
             'Comfino\\' => 8,
             'ComfinoExternal\\Symfony\\Polyfill\\Php80\\' => 39,
@@ -52,109 +52,109 @@ class ComposerStaticInit116d5c55f52c1dd381de94d6b503e7ef
     );
 
     public static $prefixDirsPsr4 = array (
-        'Comfino\\' => 
+        'Comfino\\' =>
         array (
             0 => __DIR__ . '/../..' . '/src',
             1 => __DIR__ . '/..' . '/comfino/shop-plugins-shared/src',
         ),
-        'ComfinoExternal\\Symfony\\Polyfill\\Php80\\' => 
+        'ComfinoExternal\\Symfony\\Polyfill\\Php80\\' =>
         array (
             0 => __DIR__ . '/..' . '/symfony/polyfill-php80',
         ),
-        'ComfinoExternal\\Symfony\\Polyfill\\Php73\\' => 
+        'ComfinoExternal\\Symfony\\Polyfill\\Php73\\' =>
         array (
             0 => __DIR__ . '/..' . '/symfony/polyfill-php73',
         ),
-        'ComfinoExternal\\Symfony\\Polyfill\\Ctype\\' => 
+        'ComfinoExternal\\Symfony\\Polyfill\\Ctype\\' =>
         array (
             0 => __DIR__ . '/..' . '/symfony/polyfill-ctype',
         ),
-        'ComfinoExternal\\Symfony\\Component\\Yaml\\' => 
+        'ComfinoExternal\\Symfony\\Component\\Yaml\\' =>
         array (
             0 => __DIR__ . '/..' . '/symfony/yaml',
         ),
-        'ComfinoExternal\\Symfony\\Component\\OptionsResolver\\' => 
+        'ComfinoExternal\\Symfony\\Component\\OptionsResolver\\' =>
         array (
             0 => __DIR__ . '/..' . '/symfony/options-resolver',
         ),
-        'ComfinoExternal\\Sunrise\\Uri\\' => 
+        'ComfinoExternal\\Sunrise\\Uri\\' =>
         array (
             0 => __DIR__ . '/..' . '/sunrise/uri/src',
         ),
-        'ComfinoExternal\\Sunrise\\Stream\\' => 
+        'ComfinoExternal\\Sunrise\\Stream\\' =>
         array (
             0 => __DIR__ . '/..' . '/sunrise/stream/src',
         ),
-        'ComfinoExternal\\Sunrise\\Http\\ServerRequest\\' => 
+        'ComfinoExternal\\Sunrise\\Http\\ServerRequest\\' =>
         array (
             0 => __DIR__ . '/..' . '/sunrise/http-server-request/src',
         ),
-        'ComfinoExternal\\Sunrise\\Http\\Message\\' => 
+        'ComfinoExternal\\Sunrise\\Http\\Message\\' =>
         array (
             0 => __DIR__ . '/..' . '/sunrise/http-message/src',
         ),
-        'ComfinoExternal\\Sunrise\\Http\\Header\\' => 
+        'ComfinoExternal\\Sunrise\\Http\\Header\\' =>
         array (
             0 => __DIR__ . '/..' . '/sunrise/http-header/src',
         ),
-        'ComfinoExternal\\Sunrise\\Http\\Factory\\' => 
+        'ComfinoExternal\\Sunrise\\Http\\Factory\\' =>
         array (
             0 => __DIR__ . '/..' . '/sunrise/http-factory/src',
         ),
-        'ComfinoExternal\\Sunrise\\Http\\Client\\Curl\\' => 
+        'ComfinoExternal\\Sunrise\\Http\\Client\\Curl\\' =>
         array (
             0 => __DIR__ . '/..' . '/sunrise/http-client-curl/src',
         ),
-        'ComfinoExternal\\Psr\\SimpleCache\\' => 
+        'ComfinoExternal\\Psr\\SimpleCache\\' =>
         array (
             0 => __DIR__ . '/..' . '/psr/simple-cache/src',
         ),
-        'ComfinoExternal\\Psr\\Log\\' => 
+        'ComfinoExternal\\Psr\\Log\\' =>
         array (
             0 => __DIR__ . '/..' . '/psr/log/Psr/Log',
         ),
-        'ComfinoExternal\\Psr\\Http\\Message\\' => 
+        'ComfinoExternal\\Psr\\Http\\Message\\' =>
         array (
             0 => __DIR__ . '/..' . '/psr/http-factory/src',
             1 => __DIR__ . '/..' . '/psr/http-message/src',
         ),
-        'ComfinoExternal\\Psr\\Http\\Client\\' => 
+        'ComfinoExternal\\Psr\\Http\\Client\\' =>
         array (
             0 => __DIR__ . '/..' . '/psr/http-client/src',
         ),
-        'ComfinoExternal\\Psr\\Cache\\' => 
+        'ComfinoExternal\\Psr\\Cache\\' =>
         array (
             0 => __DIR__ . '/..' . '/psr/cache/src',
         ),
-        'ComfinoExternal\\Monolog\\' => 
+        'ComfinoExternal\\Monolog\\' =>
         array (
             0 => __DIR__ . '/..' . '/monolog/monolog/src/Monolog',
         ),
-        'ComfinoExternal\\League\\Flysystem\\' => 
+        'ComfinoExternal\\League\\Flysystem\\' =>
         array (
             0 => __DIR__ . '/..' . '/league/flysystem/src',
         ),
-        'ComfinoExternal\\Fig\\Http\\Message\\' => 
+        'ComfinoExternal\\Fig\\Http\\Message\\' =>
         array (
             0 => __DIR__ . '/..' . '/fig/http-message-util/src',
         ),
-        'ComfinoExternal\\Cache\\TagInterop\\' => 
+        'ComfinoExternal\\Cache\\TagInterop\\' =>
         array (
             0 => __DIR__ . '/..' . '/cache/tag-interop',
         ),
-        'ComfinoExternal\\Cache\\Hierarchy\\' => 
+        'ComfinoExternal\\Cache\\Hierarchy\\' =>
         array (
             0 => __DIR__ . '/..' . '/cache/hierarchical-cache',
         ),
-        'ComfinoExternal\\Cache\\Adapter\\PHPArray\\' => 
+        'ComfinoExternal\\Cache\\Adapter\\PHPArray\\' =>
         array (
             0 => __DIR__ . '/..' . '/cache/array-adapter',
         ),
-        'ComfinoExternal\\Cache\\Adapter\\Filesystem\\' => 
+        'ComfinoExternal\\Cache\\Adapter\\Filesystem\\' =>
         array (
             0 => __DIR__ . '/..' . '/cache/filesystem-adapter',
         ),
-        'ComfinoExternal\\Cache\\Adapter\\Common\\' => 
+        'ComfinoExternal\\Cache\\Adapter\\Common\\' =>
         array (
             0 => __DIR__ . '/..' . '/cache/adapter-common',
         ),
@@ -354,6 +354,7 @@ class ComposerStaticInit116d5c55f52c1dd381de94d6b503e7ef
         'ComfinoExternal\\UnhandledMatchError' => __DIR__ . '/..' . '/symfony/polyfill-php80/Resources/stubs/UnhandledMatchError.php',
         'ComfinoExternal\\ValueError' => __DIR__ . '/..' . '/symfony/polyfill-php80/Resources/stubs/ValueError.php',
         'Comfino\\Api\\ApiClient' => __DIR__ . '/../..' . '/src/Api/ApiClient.php',
+        'Comfino\\Api\\ApiHealth' => __DIR__ . '/../..' . '/src/Api/ApiHealth.php',
         'Comfino\\Api\\ApiService' => __DIR__ . '/../..' . '/src/Api/ApiService.php',
         'Comfino\\Api\\Client' => __DIR__ . '/..' . '/comfino/shop-plugins-shared/src/Api/Client.php',
         'Comfino\\Api\\Dto\\Order\\Cart' => __DIR__ . '/..' . '/comfino/shop-plugins-shared/src/Api/Dto/Order/Cart.php',
@@ -382,6 +383,7 @@ class ComposerStaticInit116d5c55f52c1dd381de94d6b503e7ef
         'Comfino\\Api\\Exception\\TooManyRequests' => __DIR__ . '/..' . '/comfino/shop-plugins-shared/src/Api/Exception/TooManyRequests.php',
         'Comfino\\Api\\HttpErrorExceptionInterface' => __DIR__ . '/..' . '/comfino/shop-plugins-shared/src/Api/HttpErrorExceptionInterface.php',
         'Comfino\\Api\\InvalidApplicationUrl' => __DIR__ . '/../..' . '/src/Api/InvalidApplicationUrl.php',
+        'Comfino\\Api\\PluginRemovalNotifier' => __DIR__ . '/../..' . '/src/Api/PluginRemovalNotifier.php',
         'Comfino\\Api\\Request' => __DIR__ . '/..' . '/comfino/shop-plugins-shared/src/Api/Request.php',
         'Comfino\\Api\\Request\\CancelOrder' => __DIR__ . '/..' . '/comfino/shop-plugins-shared/src/Api/Request/CancelOrder.php',
         'Comfino\\Api\\Request\\CreateOrder' => __DIR__ . '/..' . '/comfino/shop-plugins-shared/src/Api/Request/CreateOrder.php',
@@ -415,6 +417,7 @@ class ComposerStaticInit116d5c55f52c1dd381de94d6b503e7ef
         'Comfino\\Api\\SensitiveDataRedactor' => __DIR__ . '/..' . '/comfino/shop-plugins-shared/src/Api/SensitiveDataRedactor.php',
         'Comfino\\Api\\SerializerInterface' => __DIR__ . '/..' . '/comfino/shop-plugins-shared/src/Api/SerializerInterface.php',
         'Comfino\\Api\\Serializer\\Json' => __DIR__ . '/..' . '/comfino/shop-plugins-shared/src/Api/Serializer/Json.php',
+        'Comfino\\Api\\SignatureFailureCounter' => __DIR__ . '/../..' . '/src/Api/SignatureFailureCounter.php',
         'Comfino\\Api\\UrlValidator' => __DIR__ . '/..' . '/comfino/shop-plugins-shared/src/Api/UrlValidator.php',
         'Comfino\\CategoryTree\\BuildStrategy' => __DIR__ . '/../..' . '/src/CategoryTree/BuildStrategy.php',
         'Comfino\\Common\\Api\\Client' => __DIR__ . '/..' . '/comfino/shop-plugins-shared/src/Common/Api/Client.php',
@@ -483,6 +486,13 @@ class ComposerStaticInit116d5c55f52c1dd381de94d6b503e7ef
         'Comfino\\Common\\Backend\\RestEndpoint\\CacheInvalidate' => __DIR__ . '/..' . '/comfino/shop-plugins-shared/src/Common/Backend/RestEndpoint/CacheInvalidate.php',
         'Comfino\\Common\\Backend\\RestEndpoint\\Configuration' => __DIR__ . '/..' . '/comfino/shop-plugins-shared/src/Common/Backend/RestEndpoint/Configuration.php',
         'Comfino\\Common\\Backend\\RestEndpoint\\StatusNotification' => __DIR__ . '/..' . '/comfino/shop-plugins-shared/src/Common/Backend/RestEndpoint/StatusNotification.php',
+        'Comfino\\Common\\Backend\\Sdk\\ErrorLoggerSdkAvailabilityReporter' => __DIR__ . '/..' . '/comfino/shop-plugins-shared/src/Common/Backend/Sdk/ErrorLoggerSdkAvailabilityReporter.php',
+        'Comfino\\Common\\Backend\\Sdk\\SdkAsset' => __DIR__ . '/..' . '/comfino/shop-plugins-shared/src/Common/Backend/Sdk/SdkAsset.php',
+        'Comfino\\Common\\Backend\\Sdk\\SdkAvailabilityMonitor' => __DIR__ . '/..' . '/comfino/shop-plugins-shared/src/Common/Backend/Sdk/SdkAvailabilityMonitor.php',
+        'Comfino\\Common\\Backend\\Sdk\\SdkAvailabilityMonitorFactory' => __DIR__ . '/..' . '/comfino/shop-plugins-shared/src/Common/Backend/Sdk/SdkAvailabilityMonitorFactory.php',
+        'Comfino\\Common\\Backend\\Sdk\\SdkAvailabilityReporterInterface' => __DIR__ . '/..' . '/comfino/shop-plugins-shared/src/Common/Backend/Sdk/SdkAvailabilityReporterInterface.php',
+        'Comfino\\Common\\Backend\\Sdk\\SdkFailureReason' => __DIR__ . '/..' . '/comfino/shop-plugins-shared/src/Common/Backend/Sdk/SdkFailureReason.php',
+        'Comfino\\Common\\Backend\\Sdk\\SdkStatusRequestHandler' => __DIR__ . '/..' . '/comfino/shop-plugins-shared/src/Common/Backend/Sdk/SdkStatusRequestHandler.php',
         'Comfino\\Common\\Exception\\ConnectionTimeout' => __DIR__ . '/..' . '/comfino/shop-plugins-shared/src/Common/Exception/ConnectionTimeout.php',
         'Comfino\\Common\\Exception\\InvalidEndpoint' => __DIR__ . '/..' . '/comfino/shop-plugins-shared/src/Common/Exception/InvalidEndpoint.php',
         'Comfino\\Common\\Exception\\InvalidRequest' => __DIR__ . '/..' . '/comfino/shop-plugins-shared/src/Common/Exception/InvalidRequest.php',
@@ -495,9 +505,12 @@ class ComposerStaticInit116d5c55f52c1dd381de94d6b503e7ef
         'Comfino\\Common\\Frontend\\WidgetIframeRenderer' => __DIR__ . '/..' . '/comfino/shop-plugins-shared/src/Common/Frontend/WidgetIframeRenderer.php',
         'Comfino\\Common\\Shop\\Cart' => __DIR__ . '/..' . '/comfino/shop-plugins-shared/src/Common/Shop/Cart.php',
         'Comfino\\Common\\Shop\\OrderStatusAdapterInterface' => __DIR__ . '/..' . '/comfino/shop-plugins-shared/src/Common/Shop/OrderStatusAdapterInterface.php',
+        'Comfino\\Common\\Shop\\Order\\OrderSnapshot' => __DIR__ . '/..' . '/comfino/shop-plugins-shared/src/Common/Shop/Order/OrderSnapshot.php',
+        'Comfino\\Common\\Shop\\Order\\OrderSnapshotProviderInterface' => __DIR__ . '/..' . '/comfino/shop-plugins-shared/src/Common/Shop/Order/OrderSnapshotProviderInterface.php',
         'Comfino\\Common\\Shop\\Order\\PromoCode' => __DIR__ . '/..' . '/comfino/shop-plugins-shared/src/Common/Shop/Order/PromoCode.php',
         'Comfino\\Common\\Shop\\Order\\StatusApplicationContext' => __DIR__ . '/..' . '/comfino/shop-plugins-shared/src/Common/Shop/Order/StatusApplicationContext.php',
         'Comfino\\Common\\Shop\\Order\\StatusManager' => __DIR__ . '/..' . '/comfino/shop-plugins-shared/src/Common/Shop/Order/StatusManager.php',
+        'Comfino\\Common\\Shop\\Order\\StatusNotificationData' => __DIR__ . '/..' . '/comfino/shop-plugins-shared/src/Common/Shop/Order/StatusNotificationData.php',
         'Comfino\\Common\\Shop\\Product\\Category' => __DIR__ . '/..' . '/comfino/shop-plugins-shared/src/Common/Shop/Product/Category.php',
         'Comfino\\Common\\Shop\\Product\\CategoryFilter' => __DIR__ . '/..' . '/comfino/shop-plugins-shared/src/Common/Shop/Product/CategoryFilter.php',
         'Comfino\\Common\\Shop\\Product\\CategoryManager' => __DIR__ . '/..' . '/comfino/shop-plugins-shared/src/Common/Shop/Product/CategoryManager.php',
@@ -507,6 +520,8 @@ class ComposerStaticInit116d5c55f52c1dd381de94d6b503e7ef
         'Comfino\\Common\\Shop\\Product\\CategoryTree\\Node' => __DIR__ . '/..' . '/comfino/shop-plugins-shared/src/Common/Shop/Product/CategoryTree/Node.php',
         'Comfino\\Common\\Shop\\Product\\CategoryTree\\NodeIterator' => __DIR__ . '/..' . '/comfino/shop-plugins-shared/src/Common/Shop/Product/CategoryTree/NodeIterator.php',
         'Comfino\\Configuration\\ConfigManager' => __DIR__ . '/../..' . '/src/Configuration/ConfigManager.php',
+        'Comfino\\Configuration\\ConfigurationAuditTrail' => __DIR__ . '/../..' . '/src/Configuration/ConfigurationAuditTrail.php',
+        'Comfino\\Configuration\\PaymentTextRebrand' => __DIR__ . '/../..' . '/src/Configuration/PaymentTextRebrand.php',
         'Comfino\\Configuration\\RemoteValueValidator' => __DIR__ . '/../..' . '/src/Configuration/RemoteValueValidator.php',
         'Comfino\\Configuration\\SettingsManager' => __DIR__ . '/../..' . '/src/Configuration/SettingsManager.php',
         'Comfino\\Configuration\\StorageAdapter' => __DIR__ . '/../..' . '/src/Configuration/StorageAdapter.php',
@@ -534,7 +549,9 @@ class ComposerStaticInit116d5c55f52c1dd381de94d6b503e7ef
         'Comfino\\Frontend\\CapabilityResolver' => __DIR__ . '/..' . '/comfino/shop-plugins-shared/src/Frontend/CapabilityResolver.php',
         'Comfino\\Frontend\\ThemeFamilyRules' => __DIR__ . '/..' . '/comfino/shop-plugins-shared/src/Frontend/ThemeFamilyRules.php',
         'Comfino\\Frontend\\WooCommerceShopEnvironmentBuilder' => __DIR__ . '/../..' . '/src/Frontend/WooCommerceShopEnvironmentBuilder.php',
+        'Comfino\\Log\\WooCommerceLogHandler' => __DIR__ . '/../..' . '/src/Log/WooCommerceLogHandler.php',
         'Comfino\\Main' => __DIR__ . '/../..' . '/src/Main.php',
+        'Comfino\\Order\\AmountCheck' => __DIR__ . '/../..' . '/src/Order/AmountCheck.php',
         'Comfino\\Order\\LoanSelection' => __DIR__ . '/../..' . '/src/Order/LoanSelection.php',
         'Comfino\\Order\\OrderManager' => __DIR__ . '/../..' . '/src/Order/OrderManager.php',
         'Comfino\\Order\\ShopStatusManager' => __DIR__ . '/../..' . '/src/Order/ShopStatusManager.php',
@@ -543,6 +560,16 @@ class ComposerStaticInit116d5c55f52c1dd381de94d6b503e7ef
         'Comfino\\Platform\\PlatformInfoInterface' => __DIR__ . '/..' . '/comfino/shop-plugins-shared/src/Platform/PlatformInfoInterface.php',
         'Comfino\\Platform\\WooCommercePlatformInfo' => __DIR__ . '/../..' . '/src/Platform/WooCommercePlatformInfo.php',
         'Comfino\\PluginShared\\CacheManager' => __DIR__ . '/..' . '/comfino/shop-plugins-shared/src/PluginShared/CacheManager.php',
+        'Comfino\\Queue\\CancelOrderHandler' => __DIR__ . '/../..' . '/src/Queue/CancelOrderHandler.php',
+        'Comfino\\Queue\\DeadLetterReporter' => __DIR__ . '/../..' . '/src/Queue/DeadLetterReporter.php',
+        'Comfino\\Queue\\ErrorReportQueueStorage' => __DIR__ . '/../..' . '/src/Queue/ErrorReportQueueStorage.php',
+        'Comfino\\Queue\\ProcessQueueEndpoint' => __DIR__ . '/../..' . '/src/Queue/ProcessQueueEndpoint.php',
+        'Comfino\\Queue\\QueueBootstrap' => __DIR__ . '/../..' . '/src/Queue/QueueBootstrap.php',
+        'Comfino\\Queue\\QueueDiagnostics' => __DIR__ . '/../..' . '/src/Queue/QueueDiagnostics.php',
+        'Comfino\\Queue\\QueueLogger' => __DIR__ . '/../..' . '/src/Queue/QueueLogger.php',
+        'Comfino\\Queue\\TenantPauseReporter' => __DIR__ . '/../..' . '/src/Queue/TenantPauseReporter.php',
+        'Comfino\\Queue\\WpdbQueueDatabaseAdapter' => __DIR__ . '/../..' . '/src/Queue/WpdbQueueDatabaseAdapter.php',
+        'Comfino\\Sdk\\SdkAvailability' => __DIR__ . '/../..' . '/src/Sdk/SdkAvailability.php',
         'Comfino\\Shop\\Order\\Cart' => __DIR__ . '/..' . '/comfino/shop-plugins-shared/src/Shop/Order/Cart.php',
         'Comfino\\Shop\\Order\\CartInterface' => __DIR__ . '/..' . '/comfino/shop-plugins-shared/src/Shop/Order/CartInterface.php',
         'Comfino\\Shop\\Order\\CartTrait' => __DIR__ . '/..' . '/comfino/shop-plugins-shared/src/Shop/Order/CartTrait.php',
@@ -561,8 +588,13 @@ class ComposerStaticInit116d5c55f52c1dd381de94d6b503e7ef
         'Comfino\\Shop\\Order\\Seller' => __DIR__ . '/..' . '/comfino/shop-plugins-shared/src/Shop/Order/Seller.php',
         'Comfino\\Shop\\Order\\SellerInterface' => __DIR__ . '/..' . '/comfino/shop-plugins-shared/src/Shop/Order/SellerInterface.php',
         'Comfino\\Telemetry\\ShopEnvironmentReporter' => __DIR__ . '/../..' . '/src/Telemetry/ShopEnvironmentReporter.php',
+        'Comfino\\Update\\ReleaseCheck' => __DIR__ . '/../..' . '/src/Update/ReleaseCheck.php',
+        'Comfino\\Update\\ReleaseNotice' => __DIR__ . '/../..' . '/src/Update/ReleaseNotice.php',
+        'Comfino\\Update\\UpdateNoticeLog' => __DIR__ . '/../..' . '/src/Update/UpdateNoticeLog.php',
+        'Comfino\\View\\ApiKeyField' => __DIR__ . '/../..' . '/src/View/ApiKeyField.php',
         'Comfino\\View\\Block\\PaymentGateway' => __DIR__ . '/../..' . '/src/View/Block/PaymentGateway.php',
         'Comfino\\View\\FrontendManager' => __DIR__ . '/../..' . '/src/View/FrontendManager.php',
+        'Comfino\\View\\PaymentErrorCatalogue' => __DIR__ . '/../..' . '/src/View/PaymentErrorCatalogue.php',
         'Comfino\\View\\PaywallCartSerializer' => __DIR__ . '/../..' . '/src/View/PaywallCartSerializer.php',
         'Comfino\\View\\SettingsForm' => __DIR__ . '/../..' . '/src/View/SettingsForm.php',
         'Comfino\\View\\TemplateManager' => __DIR__ . '/../..' . '/src/View/TemplateManager.php',

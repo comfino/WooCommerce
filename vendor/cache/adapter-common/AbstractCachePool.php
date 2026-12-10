@@ -79,6 +79,9 @@ abstract class AbstractCachePool implements PhpCachePool, LoggerAwareInterface, 
     {
         $this->validateKey($key);
         if (isset($this->deferred[$key])) {
+            /**
+     * @type CacheItem $item
+     */
             $item = clone $this->deferred[$key];
             $item->moveTagsToPrevious();
             return $item;
@@ -343,6 +346,9 @@ abstract class AbstractCachePool implements PhpCachePool, LoggerAwareInterface, 
     private function generateValues($default, $items)
     {
         foreach ($items as $key => $item) {
+            /**
+     * @type $item CacheItemInterface
+     */
             if (!$item->isHit()) {
                 yield $key => $default;
             } else {

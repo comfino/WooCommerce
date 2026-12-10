@@ -71,7 +71,7 @@ final class SqlRetryQueueStorage implements RetryQueueStorageInterface
         }
 
         if ($tenantKey !== null) {
-            $conditions[] = sprintf('tenant_key = %s', $this->db->quote($tenantKey));
+            $conditions[] = $this->tenantCondition($tenantKey);
         }
 
         $where = implode(' AND ', $conditions);
@@ -146,7 +146,7 @@ final class SqlRetryQueueStorage implements RetryQueueStorageInterface
      */
     public function count($tenantKey = null): int
     {
-        $where = $tenantKey !== null ? sprintf(' WHERE tenant_key = %s', $this->db->quote($tenantKey)) : '';
+        $where = $tenantKey !== null ? ' WHERE ' . $this->tenantCondition($tenantKey) : '';
 
         $rows = $this->dbFetchAll(sprintf('SELECT COUNT(*) AS cnt FROM `%s`%s', $this->db->tableName(), $where));
 
@@ -197,11 +197,23 @@ final class SqlRetryQueueStorage implements RetryQueueStorageInterface
         return [sprintf('(locked_at IS NULL OR locked_at < %d)', $now - self::LOCK_TTL_SECONDS)];
     }
 
+    private function tenantCondition(string $tenantKey): string
+    {
+        if ($tenantKey === self::UNSCOPED_TENANT) {
+            return "(tenant_key IS NULL OR tenant_key = '')";
+        }
+
+        return sprintf('tenant_key = %s', $this->db->quote($tenantKey));
+    }
+
     private function redactLastError(?string $error): ?string
     {
         return $error !== null ? SensitiveDataRedactor::truncate(SensitiveDataRedactor::redactText($error), self::LAST_ERROR_MAX_BYTES) : null;
     }
 
+    /**
+     * @param array<string, string|int|null> $row
+     */
     private function hydrate(array $row): QueuedRequest
     {
         $tenantKey = $row['tenant_key'] ?? null;
@@ -219,7 +231,7 @@ final class SqlRetryQueueStorage implements RetryQueueStorageInterface
     }
 
     /**
-     * @return list<array<string,
+     * @return list<array<string, string|int|null>>
      */
     private function dbFetchAll(string $sql): array
     {
@@ -239,6 +251,9 @@ final class SqlRetryQueueStorage implements RetryQueueStorageInterface
         }
     }
 
+    /**
+     * @param array<string, scalar|null> $row
+     */
     private function dbInsertIgnore(string $table, array $row): ?int
     {
         try {

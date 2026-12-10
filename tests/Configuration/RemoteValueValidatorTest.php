@@ -142,6 +142,20 @@ class RemoteValueValidatorTest extends \PHPUnit_Framework_TestCase
         $this->assertSame(['RESIGN'], ConfigManager::getForbiddenStatuses());
     }
 
+    /**
+     * The checkout label shows every selected financial product type: a remote write of more than two keeps all of
+     * them, in the given priority order.
+     */
+    public function testCheckoutProductTypesHaveNoUpperBound(): void
+    {
+        $productTypes = ['LEASING', 'PAY_LATER', 'INSTALLMENTS_ZERO_PERCENT', 'CONVENIENT_INSTALLMENTS'];
+
+        $adapter = new StorageAdapter();
+        $adapter->save(['COMFINO_CHECKOUT_PRODUCT_TYPES' => $productTypes]);
+
+        $this->assertSame($productTypes, $adapter->settings['checkout_product_types']);
+    }
+
     public function testTypeChecksOnWrite(): void
     {
         $adapter = new StorageAdapter();

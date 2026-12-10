@@ -3,8 +3,8 @@ Contributors: comfino
 Donate link: https://comfino.pl/
 Tags: comfinopay, woocommerce, gateway, payment, bank
 WC tested up to: 11.3.0
-WC requires at least: 3.0
-Stable tag: 4.4.2
+WC requires at least: 5.0
+Stable tag: 4.5.0
 Tested up to: 7.1
 Requires at least: 5.0
 Requires PHP: 7.1
@@ -13,13 +13,86 @@ License URI: http://www.gnu.org/licenses/gpl-3.0.html
 
 ComfinoPay is an innovative payment method for customers of e-commerce stores! These are installment payments, deferred (buy now, pay later) and more.
 
-### Why ComfinoPay?
+== Description ==
+
+ComfinoPay is an innovative payment method for customers of e-commerce stores! These are installment payments, deferred (buy now, pay later) and more.
+
+= Why ComfinoPay? =
 * Payment Marketplace, thanks to which your customers will be able to choose the most convenient and safe installment payment.
 * Fast and secure verification process.
 * Possibility to conduct advertising campaigns with the largest financial institutions in Poland.
 * You will reach new customers.
 
-=== Changelog ===
+== External services ==
+
+This plugin is an interface to the ComfinoPay payment service, operated by ComfinoPay Sp. z o.o. (Warsaw, Poland). A ComfinoPay merchant account and API key are required. The plugin makes no request to ComfinoPay before an API key is entered in the plugin settings.
+
+The plugin connects to:
+
+* ComfinoPay API: `api-ecommerce.comfino.pl` (`api-ecommerce.craty.pl` in sandbox mode). Every request carries the shop's API key and a User-Agent with the plugin, WordPress, WooCommerce and PHP versions and the shop domain.
+* ComfinoPay SDK: `sdk.comfino.pl` (`sdk.craty.pl` in sandbox mode). The customer's browser loads the payment form (paywall) and product widget scripts from it.
+
+What is sent, and when:
+
+* Payment: when a customer places an order with ComfinoPay, the plugin sends the order data needed to apply for financing: order number and total, cart items (name, quantity, price, category, image), delivery cost, and the customer's first and last name, e-mail address, phone number, IP address, tax ID (if given), billing and shipping address and whether the customer is logged in. The customer is then redirected to ComfinoPay to complete the application.
+* Checkout and product pages: the paywall on the checkout page and the product widget (if enabled) are loaded from the ComfinoPay SDK and send the cart or product value to ComfinoPay to show the available offers. A functional cookie (`comfino_checkout_track_id`) links the payment form to the created order. Shopper journey analytics is off by default.
+* Configuration: in the plugin settings, the API key is verified and the shop's available financial products and widget settings are fetched.
+* Shop environment report: after the settings are saved and after a plugin update, the plugin sends a technical report used for support: plugin, WordPress, WooCommerce and PHP versions, active theme, checkout type (blocks or shortcode), HPOS status, the names of installed plugins known to affect checkout, order numbering, caching or product options, and the address of a sample product page. It contains no customer data.
+* Order cancellations: when an order paid with ComfinoPay is cancelled in the shop, the plugin asks ComfinoPay to cancel the financing application (order number only). If ComfinoPay cannot be reached, the cancellation is stored in the shop's database and sent again automatically (by a scheduled task every few minutes, after the next status update from ComfinoPay, or on a signed call to `/wp-json/comfino/processqueue`); a cancellation that still cannot be sent after 30 days is removed.
+* Error reports: errors in communication with ComfinoPay and PHP errors in the plugin's own code are reported with technical details (error message, stack trace, API request and response). Personal data (names, e-mail addresses, phone numbers, addresses, tax IDs, IP addresses) and credentials are removed before sending. A report that ComfinoPay does not take at once is stored in the shop's database and sent again in the same way as an order cancellation. Orders submitted without the financing offer selected by the customer are reported as one daily summary (a count and the checkout type, no order or customer data).
+* Payment window outages: when customers' browsers cannot load the ComfinoPay scripts, the plugin tells ComfinoPay which file failed, since when and how many times, at most once every 10 minutes, and once more when the scripts load again. No customer data is sent.
+* New release check: at most once a day, after a shop manager opens the WordPress admin panel, the plugin asks ComfinoPay in the background for the latest plugin release to show an information notice. With the check it sends a short usage summary of that notice: the installed version, on which days the notice of a release was shown, whether its release notes were opened or it was closed, and when the plugin was updated (dates and counts only, no data about the shop's staff). The check is skipped when automatic updates are enabled for the plugin, and can be turned off with the `COMFINO_DISABLE_RELEASE_CHECK` constant or the `comfino_release_check_enabled` filter.
+* Plugin removal: when the plugin is deleted, ComfinoPay is notified so that the shop's integration can be closed.
+* Requests from ComfinoPay: ComfinoPay sends order status notifications to the shop and, for technical support, can read and change the plugin's presentation and diagnostic settings (never the API keys) and ask the shop to send its waiting cancellations and error reports. These requests are signed with the shop's API key and rejected when the signature is invalid. Every remote settings change is recorded on the Plugin diagnostics tab.
+* Saving shopping cart (optional, off by default): when enabled, it is subject to its own regulations: https://cdn.comfino.pl/regulamin/Regulamin-Ratowanie-Koszyka.pdf
+
+ComfinoPay terms of service: https://comfino.pl/regulamin/
+ComfinoPay privacy policy: https://comfino.pl/polityka-prywatnosci-dla-kontrahentow/
+
+== Changelog ==
+
+4.5.0
+Added
+ * Order cancellations and error reports are retried automatically when ComfinoPay is temporarily unreachable. They wait in a new database table and are sent by a scheduled task every few minutes, after the next status update from ComfinoPay, or on a signed call to `/wp-json/comfino/processqueue` (for example from a system cron). A cancellation that still cannot be sent after 30 days is removed.
+ * The Plugin diagnostics tab shows the connection to ComfinoPay, the waiting cancellations and error reports, whether all plugin files come from the same release, the state of the new release check, the settings changed remotely by ComfinoPay (with the old and new values), rejected signed requests and orders submitted without the selected financing offer. An admin notice appears while order cancellations are on hold.
+ * ComfinoPay stays available as a simple payment method when the shopper's browser cannot load the payment window from the ComfinoPay servers: the order is sent with the default financing offer and gets a private note. The shop tells ComfinoPay about such an outage, and about its end, at most once every few minutes, not for every shopper.
+ * The paywall statistics switch is back in the payment settings, with a new option that shows shoppers a ComfinoPay checkbox to allow or refuse the shopper journey statistics themselves, for shops without their own cookie consent banner.
+ * The promotion line under the product page widget follows the value of the shopper's cart.
+ * Plugin logs also appear in WooCommerce > Status > Logs.
+ * Added an "External services" section to this readme.
+
+Changed
+ * WooCommerce 5.0 or newer is required. Shops on older WooCommerce versions stay on 4.4.x.
+ * API key fields are masked: a saved key is never shown, only its last four characters. Leaving a field empty keeps the saved key, and a new key is checked with ComfinoPay before it is saved. The test environment key can be removed with its "Remove saved key" checkbox.
+ * The checkout payment label shows the names of all selected financing offers, separated by commas (no longer limited to two).
+ * Before an order is marked as paid, its amount is checked; a mismatch leaves the order status unchanged and adds a private note.
+ * A financing offer that does not fit the order is replaced with the default offer before the order is sent, and the change is noted on the order.
+ * Item prices sent with an order match the prices charged for each cart line, and status updates from ComfinoPay are answered with the order's own cart and totals.
+ * The ComfinoPay payment option is hidden for a few minutes while ComfinoPay does not answer, and comes back on its own.
+ * Product pages can be served from a page cache: the values that belong to one shopper (price, cart, statistics identifiers) are loaded from `/wp-json/comfino/widgetsession` instead of being part of the page.
+ * The new release notice points to the WordPress updates screen and the plugin's changelog on WordPress.org instead of GitHub.
+ * The new release check was reworked: it runs in the background at most once a day per site, backs off after failures, keeps working on sites that lose transients, and can be turned off with the `COMFINO_DISABLE_RELEASE_CHECK` constant or the `comfino_release_check_enabled` filter. With the check the plugin sends a short usage summary of the update notice (on which days it was shown, whether its release notes were opened or it was closed, when the plugin was updated; dates and counts only). The notice is shown only to shop managers on the Dashboard, Plugins, Updates and WooCommerce settings screens, until it is closed.
+ * The plugin no longer contacts ComfinoPay before an API key is entered.
+ * Financing offer, widget type and creditor lists are refreshed at slightly different times in each shop, and storefront pages no longer fetch them to build the settings form.
+ * The default payment texts from before the ComfinoPay rebrand are updated to ComfinoPay; a text you wrote yourself is kept.
+
+Security
+ * Removed the public `comfino_csp_script_nonce` filter and the `scriptNonce` key of the WooCommerce Blocks payment method data: the ComfinoPay scripts never used the nonce. Shops with a Content Security Policy allow the ComfinoPay hosts instead (see the documentation).
+ * The plugin version is no longer revealed to requests that fail authorization.
+ * Messages from ComfinoPay shown at checkout are escaped, and a failed payment call shows only predefined messages.
+ * The order key of a "Pay for order" link is no longer written to the plugin logs.
+ * The ComfinoPay checkout scripts are loaded with `crossorigin="anonymous"`.
+
+Fixed
+ * Paying for an existing order (the "Pay" link) uses that order's amount and products, not the current cart.
+ * Uninstalling works when WooCommerce is inactive or already deleted: ComfinoPay is still notified and the settings are removed.
+ * Plugin files from different releases (an interrupted upload) no longer break the shop pages: an admin notice asks to upload the plugin again.
+ * An error on every REST request when another plugin passes an unexpected value to `rest_pre_serve_request`, and an error on pages where the database version cannot be read.
+ * Error report codes are no longer cut by ComfinoPay, and the time in error reports is no longer masked.
+
+Upgrade notes
+ * No CDN, page cache or server rule may cache `/wp-json/comfino/widgetsession`, `/wp-json/comfino/sdkstatus` or `/wp-json/comfino/processqueue` (`/?rest_route=/comfino/...` on shops without pretty permalinks). The plugin sends them with `Cache-Control: no-store`.
+ * If your shop used the `comfino_csp_script_nonce` filter, remove it: it is no longer called.
 
 4.4.2
  * Direct redirect mode state is now sent with the order, so ComfinoPay can report it reliably.

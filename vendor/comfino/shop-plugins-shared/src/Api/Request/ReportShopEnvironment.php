@@ -96,7 +96,8 @@ class ReportShopEnvironment extends Request
     }
 
     /**
-     * @return array<string,
+     * @param array<string, bool> $capabilities
+     * @return array<string, bool>
      */
     private static function sanitizeCapabilities(array $capabilities): array
     {
@@ -116,7 +117,8 @@ class ReportShopEnvironment extends Request
     }
 
     /**
-     * @return array<string,
+     * @param array<string, mixed> $meta
+     * @return array<string, string|int|float|bool>
      */
     private static function sanitizeMeta(array $meta): array
     {

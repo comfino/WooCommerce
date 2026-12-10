@@ -6,16 +6,29 @@ namespace Comfino\Api\Dto\Order\Customer;
 
 class Address
 {
+    /**
+     * @var string|null
+     */
     public $street;
-    
+    /**
+     * @var string|null
+     */
     public $buildingNumber;
-    
+    /**
+     * @var string|null
+     */
     public $apartmentNumber;
-    
+    /**
+     * @var string|null
+     */
     public $postalCode;
-    
+    /**
+     * @var string|null
+     */
     public $city;
-    
+    /**
+     * @var string|null
+     */
     public $countryCode;
 
     /**

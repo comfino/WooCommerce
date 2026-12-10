@@ -43,6 +43,9 @@ final class ConfigurationManager
 
     public const OPT_SERIALIZE_ARRAYS = 1 << 0;
 
+    /**
+     * @var array<string, self>
+     */
     private static $instances = [];
     /**
      * @var mixed[]|null

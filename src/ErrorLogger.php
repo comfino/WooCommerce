@@ -8,6 +8,7 @@ use Comfino\Configuration\ConfigManager;
 use Comfino\Extended\Api\Dto\Plugin\ErrorCategory;
 use Comfino\Extended\Api\Dto\Plugin\ErrorSeverity;
 use Comfino\Extended\Api\Dto\Plugin\OperationContext;
+use Comfino\Log\WooCommerceLogHandler;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -23,6 +24,12 @@ final class ErrorLogger
         static $initialized = false;
 
         if (!$initialized) {
+            /* WordPress.org guideline 7: the PHP error handlers report to ComfinoPay, so they are registered only once the
+               merchant has configured the service (API key set). Until then PHP errors go to the regular PHP log. */
+            if (empty(ConfigManager::getApiKey())) {
+                return;
+            }
+
             self::getLoggerInstance()->init();
 
             $initialized = true;
@@ -32,13 +39,17 @@ final class ErrorLogger
     public static function getLoggerInstance(): Common\Backend\ErrorLogger
     {
         if (self::$errorLogger === null) {
+            // Before the shared logger creates its Monolog logger: the WooCommerce log mirror is added on creation.
+            WooCommerceLogHandler::register();
+
             self::$errorLogger = Common\Backend\ErrorLogger::getInstance(
                 ApiClient::getInstance(),
                 Main::getPluginDirectory() . '/var/log/errors.log',
                 Main::getShopDomain(),
                 'WooCommerce',
                 'plugins/comfino',
-                ConfigManager::getEnvironmentInfo()
+                ConfigManager::getEnvironmentInfo(),
+                self::getReportQueue()
             );
         }
 
@@ -62,7 +73,8 @@ final class ErrorLogger
 
         $severity = Common\Backend\ErrorLogger::resolveSeverity($exception);
 
-        if ($severity === null) {
+        // No API key: the service isn't configured yet, keep a local record only (WordPress.org guideline 7).
+        if ($severity === null || empty(ConfigManager::getApiKey())) {
             /* Validation outcome (rejected request or invalid response, already visible at API side) - keep a local
                record only, never report it. Payloads travel as context, so the log processor redacts them. */
             $logContext = array_filter(
@@ -105,6 +117,12 @@ final class ErrorLogger
      */
     public static function sendWarning(string $category, string $context, string $errorCode, string $errorMessage): void
     {
+        if (empty(ConfigManager::getApiKey())) {
+            self::getLoggerInstance()->logError("[$category][$context]", $errorMessage, ['error_code' => $errorCode]);
+
+            return;
+        }
+
         self::getLoggerInstance()->sendError(
             ErrorCategory::from($category),
             ErrorSeverity::from(ErrorSeverity::Warning),
@@ -117,5 +135,21 @@ final class ErrorLogger
     public static function clearLogs(): void
     {
         self::getLoggerInstance()->clearLogs();
+
+        WooCommerceLogHandler::clear(WooCommerceLogHandler::ERROR_SOURCE);
+    }
+
+    /**
+     * With the request queue on, reports are stored in the queue and sent by its drains (at the end of the request
+     * that stored them, by the scheduled action, after a status notification, by processqueue), so a report survives a
+     * ComfinoPay outage. Without it, or when the queue cannot be built, each report is sent once, right away.
+     */
+    private static function getReportQueue(): ?Common\Backend\Queue\OutboundRequestQueue
+    {
+        try {
+            return ConfigManager::isRetryQueueEnabled() ? Queue\QueueBootstrap::getErrorReportQueue() : null;
+        } catch (\Throwable $e) {
+            return null;
+        }
     }
 }

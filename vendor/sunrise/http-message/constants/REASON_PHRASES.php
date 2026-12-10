@@ -12,7 +12,7 @@ declare (strict_types=1);
 namespace ComfinoExternal\Sunrise\Http\Message;
 
 /**
-     * @var array<int,
+     * @var array<int, string>
      */
 const REASON_PHRASES = [
     

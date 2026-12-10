@@ -16,7 +16,9 @@ use ComfinoExternal\Monolog\Utils;
 class StreamHandler extends AbstractProcessingHandler
 {
     const CHUNK_SIZE = 524288;
-    
+    /**
+     * @var resource|null
+     */
     protected $stream;
     protected $url;
     private $errorMessage;

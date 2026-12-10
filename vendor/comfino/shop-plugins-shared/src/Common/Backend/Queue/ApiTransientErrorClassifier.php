@@ -29,6 +29,9 @@ final class ApiTransientErrorClassifier implements TransientErrorClassifierInter
      */
     private $curlErrorDetector;
 
+    /**
+     * @var string[]
+     */
     private $absorbNotFoundOperations;
 
     /**

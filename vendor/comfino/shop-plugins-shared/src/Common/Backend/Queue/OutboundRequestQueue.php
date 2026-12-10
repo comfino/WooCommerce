@@ -50,7 +50,9 @@ final class OutboundRequestQueue
      * @var int
      */
     private $tenantPauseSeconds = 900;
-    
+    /**
+     * @var array<string, RetryableOperationHandlerInterface>
+     */
     private $handlers = [];
 
     /**
@@ -127,6 +129,7 @@ final class OutboundRequestQueue
 
     /**
      * @param string $operationType
+     * @param array<string, scalar> $payload
      * @param string|null $tenantKey
      * @return string
      */
@@ -153,6 +156,7 @@ final class OutboundRequestQueue
 
     /**
      * @param string $operationType
+     * @param array<string, scalar> $payload
      * @param string|null $tenantKey
      */
     public function enqueue(string $operationType, array $payload, ?string $tenantKey = null): void
@@ -223,7 +227,8 @@ final class OutboundRequestQueue
             $state->pausedTenants !== [] && $state->processed === 0,
             false,
             $state->pausedTenants,
-            $state->notDue
+            $state->notDue,
+            $state->pauseReasons
         );
     }
 
@@ -235,6 +240,9 @@ final class OutboundRequestQueue
         return $this->storage->count($tenantKey);
     }
 
+    /**
+     * @param array<string, scalar> $payload
+     */
     private function onSubmitAbsorbed(string $operationType, array $payload, \Throwable $error): string
     {
         $this->log('debug', '[REQUEST_QUEUE] submit absorbed non-failure', $operationType, $payload, $error);
@@ -242,6 +250,9 @@ final class OutboundRequestQueue
         return SubmitResult::SENT_IMMEDIATELY;
     }
 
+    /**
+     * @param array<string, scalar> $payload
+     */
     private function onSubmitDropped(string $operationType, array $payload, \Throwable $error, ?string $tenantKey): string
     {
         $this->log('error', '[REQUEST_QUEUE] submit dropped (permanent)', $operationType, $payload, $error, $tenantKey);
@@ -251,6 +262,9 @@ final class OutboundRequestQueue
         return SubmitResult::DROPPED_PERMANENT;
     }
 
+    /**
+     * @param array<string, scalar> $payload
+     */
     private function onSubmitDeferred(string $operationType, array $payload, \Throwable $error, ?string $tenantKey): string
     {
         $now = $this->clock->now();
@@ -269,7 +283,7 @@ final class OutboundRequestQueue
      * @param int $maxItems
      * @param int $now
      * @param string|null $tenantKey
-     * @return array<string,
+     * @return array<string, QueuedRequest[]>
      */
     private function duePartitions(int $maxItems, int $now, ?string $tenantKey): array
     {
@@ -278,7 +292,7 @@ final class OutboundRequestQueue
         $partitions = [];
 
         foreach ($tenantKeys as $key) {
-            $batch = $this->storage->peekBatch($maxItems, $key, $now);
+            $batch = $this->storage->peekBatch($maxItems, $key ?? RetryQueueStorageInterface::UNSCOPED_TENANT, $now);
 
             if ($batch !== []) {
                 $partitions[$this->partitionKey($key)] = $batch;
@@ -449,7 +463,7 @@ final class OutboundRequestQueue
      */
     private function pauseTenant(QueuedRequest $request, \Throwable $error, DrainState $state, string $reason): void
     {
-        $state->pauseTenant($request->tenantKey);
+        $state->pauseTenant($request->tenantKey, $reason);
 
         $this->log(
             'warning',
@@ -497,6 +511,7 @@ final class OutboundRequestQueue
 
     /**
      * @param RetryableOperationHandlerInterface $handler
+     * @param array<string, scalar> $payload
      * @param string|null $tenantKey
      * @throws \Throwable
      */
@@ -555,6 +570,9 @@ final class OutboundRequestQueue
         return $tenantKey ?? "\0unscoped";
     }
 
+    /**
+     * @param array<string, scalar> $payload
+     */
     private function log(
         string $level,
         string $message,

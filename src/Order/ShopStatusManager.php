@@ -3,6 +3,7 @@
 namespace Comfino\Order;
 
 use Comfino\Api\ApiClient;
+use Comfino\Common\Backend\Queue\SubmitResult;
 use Comfino\Common\Shop\Order\StatusApplicationContext;
 use Comfino\Common\Shop\Order\StatusManager;
 use Comfino\Configuration\ConfigManager;
@@ -10,6 +11,7 @@ use Comfino\DebugLogger;
 use Comfino\Extended\Api\Dto\Plugin\OperationContext;
 use Comfino\Main;
 use Comfino\PaymentGateway;
+use Comfino\Queue\QueueBootstrap;
 use Comfino\View\TemplateManager;
 
 if (!defined('ABSPATH')) {
@@ -54,18 +56,34 @@ final class ShopStatusManager
      */
     public static function getCancelSuppressionReason(\WC_Order $order): ?string
     {
-        if (in_array($order->get_meta(self::TERMINAL_STATUS_META_KEY), self::TERMINAL_STATUSES, true)) {
-            return self::CANCEL_SUPPRESSED_BY_META;
-        }
-
-        if (count(OrderManager::getOrderStatusNotes($order->get_id(), self::TERMINAL_STATUSES)) > 0) {
-            return self::CANCEL_SUPPRESSED_BY_NOTE;
+        if (($terminalReason = self::getOrderTerminalReason($order)) !== null) {
+            return $terminalReason;
         }
 
         /* Any status applied from a ComfinoPay notification runs inside the shared application context, not only the
            cancellation statuses, so a status map entry pointing another status at "cancelled" is covered too. */
         if (StatusApplicationContext::isActive()) {
             return self::CANCEL_SUPPRESSED_BY_CONTEXT;
+        }
+
+        return null;
+    }
+
+    /**
+     * Tells whether the order itself shows a terminal ComfinoPay status (order meta, or a status note of a pre-4.4.0
+     * order). Unlike getCancelSuppressionReason(), it ignores the status application context: it is also checked when a
+     * queued cancellation is delivered (Queue\CancelOrderHandler), possibly while another notification is applied.
+     *
+     * @return string|null CANCEL_SUPPRESSED_BY_META, CANCEL_SUPPRESSED_BY_NOTE or null
+     */
+    public static function getOrderTerminalReason(\WC_Order $order): ?string
+    {
+        if (in_array($order->get_meta(self::TERMINAL_STATUS_META_KEY), self::TERMINAL_STATUSES, true)) {
+            return self::CANCEL_SUPPRESSED_BY_META;
+        }
+
+        if (count(OrderManager::getOrderStatusNotes($order->get_id(), self::TERMINAL_STATUSES)) > 0) {
+            return self::CANCEL_SUPPRESSED_BY_NOTE;
         }
 
         return null;
@@ -117,19 +135,64 @@ final class ShopStatusManager
                         $orderId = (string) $order->get_id();
                     }
 
+                    /* One short attempt now; a failure a later attempt can fix (timeout, 5xx, 429, 401/403) is
+                       queued and sent by the next drain. Null: the queue is off or unusable, the cancellation is sent
+                       directly. */
+                    $submitResult = QueueBootstrap::submitCancellation($orderId, (int) $order->get_id());
+
+                    if ($submitResult !== null) {
+                        DebugLogger::logEvent(
+                            '[ORDER_STATUS_UPDATE]',
+                            'Order cancellation handed to the request queue.',
+                            ['orderId' => $order->get_id(), 'result' => $submitResult]
+                        );
+
+                        self::addCancellationNote($order, $submitResult);
+
+                        break;
+                    }
+
                     try {
                         // Send notification about canceled order paid by ComfinoPay.
                         ApiClient::getInstance()->cancelOrder($orderId);
 
                         $order->add_order_note(__('Order cancellation sent to ComfinoPay.', 'comfino-payment-gateway'));
                     } catch (\Throwable $e) {
-                        ApiClient::processApiError('Order cancellation error on page "' . Main::getCurrentUrl() . '" (ComfinoPay API)', $e, OperationContext::OrderCancellation);
+                        ApiClient::processApiError(
+                            'Order cancellation error on page "' . Main::getCurrentPath() . '" (ComfinoPay API)',
+                            $e,
+                            OperationContext::OrderCancellation
+                        );
 
                         $order->add_order_note(__('Order cancellation could not be sent to ComfinoPay.', 'comfino-payment-gateway'));
                     }
                 }
 
                 break;
+        }
+    }
+
+    /**
+     * Order note of a cancellation handed to the request queue: sent (or already done at ComfinoPay), queued for an
+     * automatic retry, or refused.
+     */
+    private static function addCancellationNote(\WC_Order $order, string $submitResult): void
+    {
+        switch ($submitResult) {
+            case SubmitResult::SENT_IMMEDIATELY:
+                $order->add_order_note(__('Order cancellation sent to ComfinoPay.', 'comfino-payment-gateway'));
+                break;
+
+            case SubmitResult::QUEUED:
+                $order->add_order_note(
+                    __('Order cancellation will be sent to ComfinoPay again automatically.', 'comfino-payment-gateway')
+                );
+                break;
+
+            default:
+                $order->add_order_note(
+                    __('Order cancellation could not be sent to ComfinoPay.', 'comfino-payment-gateway')
+                );
         }
     }
 

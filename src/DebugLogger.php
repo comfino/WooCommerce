@@ -3,6 +3,7 @@
 namespace Comfino;
 
 use Comfino\Configuration\ConfigManager;
+use Comfino\Log\WooCommerceLogHandler;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -16,6 +17,9 @@ final class DebugLogger
     public static function getLoggerInstance(): Common\Backend\DebugLogger
     {
         if (self::$debugLogger === null) {
+            // Before the shared logger creates its Monolog logger: the WooCommerce log mirror is added on creation.
+            WooCommerceLogHandler::register();
+
             self::$debugLogger = Common\Backend\DebugLogger::getInstance(
                 Main::getPluginDirectory() . '/var/log/debug.log'
             );
@@ -26,9 +30,8 @@ final class DebugLogger
 
     public static function logEvent(string $eventPrefix, string $eventMessage, ?array $parameters = null): void
     {
-        if ((!isset($_COOKIE['COMFINO_SERVICE_SESSION']) || $_COOKIE['COMFINO_SERVICE_SESSION'] !== 'ACTIVE')
-            && ConfigManager::isServiceMode()
-        ) {
+        // Service mode: only requests with the public service cookie are logged, see Main::paymentIsAvailable().
+        if ((!isset($_COOKIE['COMFINO_SERVICE_SESSION']) || $_COOKIE['COMFINO_SERVICE_SESSION'] !== 'ACTIVE') && ConfigManager::isServiceMode()) {
             return;
         }
 
@@ -40,5 +43,7 @@ final class DebugLogger
     public static function clearLogs(): void
     {
         self::getLoggerInstance()->clearLogs();
+
+        WooCommerceLogHandler::clear(WooCommerceLogHandler::DEBUG_SOURCE);
     }
 }

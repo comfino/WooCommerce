@@ -11,18 +11,33 @@ use ComfinoExternal\Psr\Http\Message\StreamFactoryInterface;
 
 abstract class Request
 {
+    /**
+     * @var SerializerInterface
+     */
     protected $serializer;
-    
+    /**
+     * @var string
+     */
     protected $method;
-    
+    /**
+     * @var string
+     */
     protected $apiEndpointPath;
-    
+    /**
+     * @var string[]|null
+     */
     protected $requestHeaders;
-    
+    /**
+     * @var string[]|null
+     */
     protected $requestParams;
-    
+    /**
+     * @var string|null
+     */
     protected $requestUri;
-    
+    /**
+     * @var string|null
+     */
     protected $requestBody;
 
     /**

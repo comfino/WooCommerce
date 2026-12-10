@@ -6,6 +6,8 @@ namespace Comfino\Common\Backend\Queue;
 
 interface RetryQueueStorageInterface
 {
+    public const UNSCOPED_TENANT = '';
+
     /**
      * @param \Comfino\Common\Backend\Queue\QueuedRequest $request
      */

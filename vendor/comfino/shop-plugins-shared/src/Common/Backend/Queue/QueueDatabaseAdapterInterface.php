@@ -7,7 +7,7 @@ namespace Comfino\Common\Backend\Queue;
 interface QueueDatabaseAdapterInterface
 {
     /**
-     * @return list<array<string,
+     * @return list<array<string, string|int|null>>
      * @param string $sql
      */
     public function fetchAll($sql): array;
@@ -19,6 +19,7 @@ interface QueueDatabaseAdapterInterface
     public function execute($sql): int;
 
     /**
+     * @param array<string, scalar|null> $row
      * @return int|null
      * @param string $table
      */

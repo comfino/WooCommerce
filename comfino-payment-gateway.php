@@ -3,13 +3,13 @@
  * Plugin Name: ComfinoPay Payment Gateway
  * Plugin URI: https://github.com/comfino/WooCommerce.git
  * Description: ComfinoPay Payment Gateway for WooCommerce.
- * Version: 4.4.2
+ * Version: 4.5.0
  * Author: ComfinoPay
  * Author URI: https://github.com/comfino
  * Domain Path: /languages
  * Text Domain: comfino-payment-gateway
  * WC tested up to: 11.3.0
- * WC requires at least: 3.0
+ * WC requires at least: 5.0
  * Requires at least: 5.0
  * Requires PHP: 7.1
  * License: GPLv3
@@ -66,23 +66,34 @@ if (PHP_VERSION_ID < 70100) {
 use Comfino\Api\ApiClient;
 use Comfino\Common\Shop\Order\StatusManager;
 use Comfino\Configuration\ConfigManager;
+use Comfino\Configuration\PaymentTextRebrand;
 use Comfino\DebugLogger;
 use Comfino\ErrorLogger;
 use Comfino\Main;
+use Comfino\Order\AmountCheck;
 use Comfino\Order\ShopStatusManager;
 use Comfino\PaymentGateway;
 use Comfino\PluginShared\CacheManager;
+use Comfino\Queue\QueueBootstrap;
 use Comfino\Telemetry\ShopEnvironmentReporter;
+use Comfino\Update\ReleaseCheck;
+use Comfino\Update\ReleaseNotice;
 use Comfino\View\FrontendManager;
 use Comfino\View\TemplateManager;
 
 class Comfino_Payment_Gateway
 {
+    /** Admin screens showing the new release notice (WordPress.org guideline 11: contextual, not site-wide). */
+    private const RELEASE_NOTICE_SCREENS = ['dashboard', 'plugins', 'update-core', 'woocommerce_page_wc-settings'];
+
     /** @var array */
     public $notices = [];
 
     /** @var Comfino_Payment_Gateway */
     private static $instance;
+
+    /** @var bool|null Whether all plugin files come from the same release (computed once per request) */
+    private $release_files_consistent;
 
     public static function get_instance(): self
     {
@@ -115,7 +126,14 @@ class Comfino_Payment_Gateway
         add_action('admin_post_comfino_plugin_reset', [$this, 'handle_plugin_reset']);
         add_action('admin_post_comfino_clear_error_log', [$this, 'handle_clear_error_log']);
         add_action('admin_post_comfino_clear_debug_log', [$this, 'handle_clear_debug_log']);
+        add_action('wp_ajax_' . ReleaseNotice::DISMISS_ACTION, [$this, 'dismiss_release_notice']);
+        add_action('wp_ajax_' . ReleaseNotice::EVENT_ACTION, [$this, 'record_release_notice_event']);
         add_action('plugins_loaded', function (): void {
+            if (!$this->release_files_consistent()) {
+                // Don't record the version or run the upgrade with files of different releases.
+                return;
+            }
+
             // Store current version in persistent option for upgrade tracking.
             if (($previousVersion = get_option('comfino_plugin_current_version', '')) !== PaymentGateway::VERSION) {
                 if ($previousVersion !== '') {
@@ -128,6 +146,12 @@ class Comfino_Payment_Gateway
 
             if (get_transient('comfino_plugin_updated')) {
                 $this->upgrade_plugin();
+            }
+
+            /* Request queue table, gated on its schema version: a manual zip/FTP overwrite can skip the upgrade
+               routine. Without WooCommerce the plugin does nothing, so neither is the table created. */
+            if (class_exists('WC_Payment_Gateway')) {
+                QueueBootstrap::ensureTable();
             }
         });
 
@@ -179,6 +203,10 @@ class Comfino_Payment_Gateway
 
         // Add a ComfinoPay gateway to the WooCommerce payment methods available for customer.
         add_filter('woocommerce_payment_gateways', static function (array $methods): array {
+            if (!self::get_instance()->release_files_consistent()) {
+                return $methods;
+            }
+
             $methods[] = PaymentGateway::class;
 
             return $methods;
@@ -189,7 +217,7 @@ class Comfino_Payment_Gateway
            ComfinoPay frontend scripts asynchronously. These scripts depend on the wp_add_inline_script data block that
            immediately precedes them in the HTML; async delivery breaks that ordering guarantee. */
         add_filter('script_loader_tag', static function (string $tag, string $handle): string {
-            if (strpos($handle, PaymentGateway::GATEWAY_ID) !== 0) {
+            if (strpos($handle, 'comfino') !== 0 || !self::get_instance()->release_files_consistent()) {
                 return $tag;
             }
 
@@ -208,12 +236,26 @@ class Comfino_Payment_Gateway
             $attributes[] = 'data-cmp-ab="2"'; // Google CMP blocking prevention
             $attributes[] = 'data-cfasync="false"'; // Cloudflare RocketLoader async deferral prevention
 
+            /* WordPress core never prints the "crossorigin" value set with wp_script_add_data(): emit it here for the
+               ComfinoPay CDN scripts which set it (prerequisite for subresource integrity). */
+            if (
+                ($crossOrigin = wp_scripts()->get_data($handle, 'crossorigin')) &&
+                in_array($crossOrigin, ['anonymous', 'use-credentials'], true) &&
+                strpos($tag, 'crossorigin') === false
+            ) {
+                $attributes[] = 'crossorigin="' . esc_attr($crossOrigin) . '"';
+            }
+
             return str_replace('">', '" ' . implode(' ', $attributes) . '>', $tag);
         }, 10, 2);
 
         // Add inline script tag filter for adding custom attribute which prevents blocking by Google CMP scripts.
         add_filter('wp_inline_script_attributes', static function (array $attributes): array {
-            if (isset($attributes['id']) && strpos($attributes['id'], PaymentGateway::GATEWAY_ID) === 0) {
+            if (
+                isset($attributes['id']) &&
+                strpos($attributes['id'], 'comfino') === 0 &&
+                self::get_instance()->release_files_consistent()
+            ) {
                 $attributes['data-cmp-ab'] = '2';
             }
 
@@ -239,6 +281,10 @@ class Comfino_Payment_Gateway
 
         // Register integration hook for WooCommerce Cart and Checkout Blocks.
         add_action('woocommerce_blocks_loaded', static function (): void {
+            if (!self::get_instance()->release_files_consistent()) {
+                return;
+            }
+
             if (class_exists('Automattic\WooCommerce\Blocks\Payments\Integrations\AbstractPaymentMethodType')) {
                 add_action(
                     'woocommerce_blocks_payment_method_type_registration',
@@ -304,6 +350,17 @@ class Comfino_Payment_Gateway
     }
 
     /**
+     * Plugin deactivation: removes the scheduled drain of the request queue (the queued rows stay for a reactivation;
+     * uninstall removes them).
+     */
+    public function deactivation(): void
+    {
+        if (class_exists(QueueBootstrap::class)) {
+            QueueBootstrap::unscheduleDrain();
+        }
+    }
+
+    /**
      * Plugin URL.
      */
     public function plugin_url(): string
@@ -328,8 +385,48 @@ class Comfino_Payment_Gateway
             return;
         }
 
+        if (!$this->release_files_consistent()) {
+            // Only the admin notice: the storefront hooks would fail on the files of the other release.
+            $this->add_admin_notice(
+                'mixed_release_files',
+                'error',
+                esc_html__(
+                    'ComfinoPay plugin files are from different releases – re-upload the plugin ZIP.',
+                    'comfino-payment-gateway'
+                )
+            );
+
+            return;
+        }
+
         // Initialize ComfinoPay plugin.
         Main::init();
+    }
+
+    /**
+     * Whether the plugin files come from one release: an interrupted upload or a partial copy over an older version
+     * leaves files of two releases, and the storefront then fails with missing classes or methods. Compares the
+     * release constants of Main and PaymentGateway and checks that the classes used on every page load exist. Without
+     * WooCommerce nothing is compared (PaymentGateway can't be loaded then, check_environment() reports it).
+     */
+    public function release_files_consistent(): bool
+    {
+        if ($this->release_files_consistent !== null) {
+            return $this->release_files_consistent;
+        }
+
+        if (!class_exists('WC_Payment_Gateway')) {
+            return true;
+        }
+
+        $this->release_files_consistent = class_exists(Main::class) &&
+            defined(Main::class . '::RELEASE_VERSION') &&
+            class_exists(PaymentGateway::class) &&
+            constant(Main::class . '::RELEASE_VERSION') === PaymentGateway::VERSION &&
+            class_exists(ConfigManager::class) &&
+            class_exists(FrontendManager::class);
+
+        return $this->release_files_consistent;
     }
 
     /**
@@ -386,7 +483,7 @@ class Comfino_Payment_Gateway
 
     public function admin_notices(): void
     {
-        if (get_transient('comfino_plugin_updated')) {
+        if (get_transient('comfino_plugin_updated') && $this->release_files_consistent()) {
             echo '<div class="notice notice-success">' . wp_kses(sprintf(
                 /* translators: 1: Previous plugin version 2: Current plugin version */
                 __('ComfinoPay plugin updated from version %1$s to %2$s.', 'comfino-payment-gateway'),
@@ -462,35 +559,49 @@ class Comfino_Payment_Gateway
     }
 
     /**
-     * Display admin notice if a newer version is available on GitHub.
+     * Displays an admin notice when a newer plugin version is available. The notice points to the WordPress updates
+     * screen and the WordPress.org changelog only (guideline 8: no updates from other sources).
      */
     public function display_github_version_notice(): void
     {
-        $versionData = get_transient('comfino_github_version_check');
-
-        if (!$versionData || isset($versionData['error'])) {
+        if (($versionData = $this->get_release_notice_data()) === null) {
             return;
         }
 
-        $githubVersion = $versionData['github_version'] ?? '';
+        $githubVersion = $versionData['github_version'];
         $currentVersion = PaymentGateway::VERSION;
-        $releaseNotesUrl = !empty($versionData['release_notes_url'])
-            ? $versionData['release_notes_url']
-            : 'https://github.com/comfino/woocommerce/releases';
 
         if (version_compare($githubVersion, $currentVersion, '>')) {
-            echo '<div class="notice notice-info is-dismissible">';
+            // Notice usage sent with the release check (at most one write per UTC day and version).
+            ReleaseNotice::recordShown($githubVersion);
+
+            echo '<div class="notice notice-info is-dismissible" id="comfino-release-notice">';
             echo '<p>';
             echo wp_kses(
                 sprintf(
-                    /* translators: 1: Current version 2: Available version 3: GitHub releases URL */
-                    __('<strong>ComfinoPay Payment Gateway:</strong> A new version (%2$s) is available on GitHub. You are currently using version %1$s. Visit <a href="%3$s" target="_blank">GitHub Releases</a> for more information.', 'comfino-payment-gateway'),
+                    /* translators: 1: Current version 2: Available version 3: WordPress.org changelog URL */
+                    __('<strong>ComfinoPay Payment Gateway:</strong> A new version (%2$s) is available. You are currently using version %1$s. See the <a href="%3$s" class="comfino-release-notes-link" target="_blank">changelog on WordPress.org</a>.', 'comfino-payment-gateway'),
                     esc_html($currentVersion),
                     esc_html($githubVersion),
-                    esc_url($releaseNotesUrl)
+                    esc_url(ReleaseCheck::WORDPRESS_ORG_CHANGELOG_URL)
                 ),
-                ['strong' => [], 'a' => ['href' => [], 'target' => []]]
+                ['strong' => [], 'a' => ['href' => [], 'class' => [], 'target' => []]]
             );
+            echo ' ';
+
+            if (current_user_can('update_plugins')) {
+                echo wp_kses(
+                    sprintf(
+                        /* translators: %s: URL of the WordPress updates screen */
+                        __('Update the plugin on the <a href="%s">WordPress updates</a> screen.', 'comfino-payment-gateway'),
+                        esc_url(self_admin_url('update-core.php'))
+                    ),
+                    ['a' => ['href' => []]]
+                );
+            } else {
+                echo esc_html__('Ask the site administrator to update the plugin.', 'comfino-payment-gateway');
+            }
+
             echo '</p>';
 
             /* "What's new" HTML of the available release. Server-sanitized already; passed through wp_kses_post so the
@@ -500,7 +611,88 @@ class Comfino_Payment_Gateway
             }
 
             echo '</div>';
+            ?>
+<script type="text/javascript">
+jQuery(($) => {
+    const notice = $('#comfino-release-notice');
+    const version = '<?php echo esc_js($githubVersion) ?>';
+
+    notice.on('click', '.notice-dismiss', () => {
+        $.post(ajaxurl, {
+            action: '<?php echo esc_js(ReleaseNotice::DISMISS_ACTION) ?>',
+            nonce: '<?php echo esc_js(wp_create_nonce(ReleaseNotice::DISMISS_NONCE)) ?>',
+            version
+        });
+    });
+
+    /* Release notes opened: recorded with the date only and sent to ComfinoPay with the daily release check. The
+       link opens in a new tab, so the request is not cut off by a page change. */
+    notice.on('click', '.comfino-release-notes-link', () => {
+        $.post(ajaxurl, {
+            action: '<?php echo esc_js(ReleaseNotice::EVENT_ACTION) ?>',
+            nonce: '<?php echo esc_js(wp_create_nonce(ReleaseNotice::EVENT_NONCE)) ?>',
+            event: 'release_notes',
+            version
+        });
+    });
+});
+</script>
+            <?php
         }
+    }
+
+    /**
+     * AJAX handler for dismissing the new release notice. The dismissal is stored per user and per release version, so
+     * the notice comes back only for a newer release, and recorded in the notice usage log (UpdateNoticeLog).
+     */
+    public function dismiss_release_notice(): void
+    {
+        ReleaseNotice::handleDismissal();
+    }
+
+    /**
+     * AJAX handler recording that the release notes link of the new release notice was opened.
+     */
+    public function record_release_notice_event(): void
+    {
+        ReleaseNotice::handleEvent();
+    }
+
+    /**
+     * Returns the cached release data when the new release notice should be shown on the current request: a newer
+     * release is known, the user manages WooCommerce, the screen is one of RELEASE_NOTICE_SCREENS and the user has not
+     * dismissed the notice for this release.
+     */
+    private function get_release_notice_data(): ?array
+    {
+        if (!current_user_can('manage_woocommerce') || !function_exists('get_current_screen')) {
+            return null;
+        }
+
+        $screen = get_current_screen();
+
+        if ($screen === null || !in_array($screen->id, self::RELEASE_NOTICE_SCREENS, true)) {
+            return null;
+        }
+
+        $versionData = ReleaseCheck::getReleaseData();
+
+        if (
+            !is_array($versionData) ||
+            isset($versionData['error']) ||
+            empty($versionData['github_version']) ||
+            !version_compare($versionData['github_version'], PaymentGateway::VERSION, '>')
+        ) {
+            return null;
+        }
+
+        $dismissedVersion = get_user_meta(get_current_user_id(), ReleaseNotice::DISMISSED_META, true);
+
+        if ($dismissedVersion === $versionData['github_version']) {
+            return null;
+        }
+
+        return $versionData;
     }
 
     /**
@@ -510,14 +702,7 @@ class Comfino_Payment_Gateway
      */
     public function enqueue_release_description_styles(): void
     {
-        $versionData = get_transient('comfino_github_version_check');
-
-        if (
-            is_array($versionData) &&
-            !empty($versionData['github_version']) &&
-            !empty($versionData['description_html']) &&
-            version_compare($versionData['github_version'], PaymentGateway::VERSION, '>')
-        ) {
+        if (($versionData = $this->get_release_notice_data()) !== null && !empty($versionData['description_html'])) {
             FrontendManager::includeLocalStyles(['comfino-release-description.css'], [], PaymentGateway::VERSION, false);
         }
     }
@@ -778,10 +963,38 @@ class Comfino_Payment_Gateway
         // The tracking consent switch is hidden in 4.4.0: persist its default so the stored state matches the form.
         ConfigManager::initConfigurationValues(['COMFINO_PAYWALL_TRACKING_CONSENT' => false]);
 
-        // Rebrand the untouched default payment text "Comfino" to "ComfinoPay" - a merchant's own text is kept as is.
-        if (ConfigManager::getConfigurationValue('COMFINO_PAYMENT_TEXT') === 'Comfino') {
-            ConfigManager::updateConfigurationValue('COMFINO_PAYMENT_TEXT', 'ComfinoPay');
+        /* 4.5.0 */
+        /* Payment text rebrand, compared trimmed and extended to the long defaults of earlier versions: only a known old
+           default is rewritten to "ComfinoPay"; a merchant's own text is kept as is. */
+        if (PaymentTextRebrand::isOldDefault(ConfigManager::getConfigurationValue('COMFINO_PAYMENT_TEXT'))) {
+            ConfigManager::updateConfigurationValue('COMFINO_PAYMENT_TEXT', PaymentTextRebrand::NEW_TEXT);
         }
+
+        // Statistics consent for shoppers (shown by the ComfinoPay SDK): off until the merchant turns it on.
+        ConfigManager::initConfigurationValues(['COMFINO_TRACKING_CONSENT_CONTROL' => false]);
+
+        /* Outbound request queue (order cancellations and error reports): its local-only options and its table. The
+           recurring drain is scheduled on the next admin screen (Action Scheduler needs init). */
+        $comfinoSettings = get_option('woocommerce_comfino_settings', []);
+        $missingQueueOptions = array_filter(
+            ConfigManager::RETRY_QUEUE_CONFIG_OPTIONS,
+            static function (string $optionName) use ($comfinoSettings): bool {
+                return !is_array($comfinoSettings) || !array_key_exists(ConfigManager::CONFIG_OPTIONS_MAP[$optionName], $comfinoSettings);
+            }
+        );
+
+        if ($missingQueueOptions !== []) {
+            ConfigManager::updateConfiguration(
+                array_intersect_key(ConfigManager::getDefaultConfigurationValues(), array_flip($missingQueueOptions)),
+                false
+            );
+        }
+
+        $queueTableCreated = QueueBootstrap::ensureTable(true);
+
+        /* Orders placed from now on carry the amount sent to ComfinoPay: an "accepted" notification marks them paid
+           only for that amount. Older orders are not checked against it. */
+        AmountCheck::markStart();
 
         // Clear configuration and front cache.
         CacheManager::getCachePool()->clear();
@@ -805,6 +1018,7 @@ class Comfino_Payment_Gateway
                 ['name' => 'configuration_migration', 'success' => true],
                 ['name' => 'cache_clear', 'success' => true],
                 ['name' => 'logs_clear', 'success' => true],
+                ['name' => 'queue_table_created', 'success' => $queueTableCreated],
             ],
         ];
 
@@ -819,11 +1033,11 @@ class Comfino_Payment_Gateway
     }
 
     /**
-     * Check for available updates on GitHub (information only).
+     * Check for available updates (information only, see ReleaseCheck).
      *
-     * This method only displays an admin notice when a newer version is available on GitHub.
-     * It does NOT perform automatic updates to comply with WordPress plugin guidelines.
-     * Only runs when WordPress automatic updates are disabled for this plugin.
+     * This method only displays an admin notice when a newer version is available. It does NOT perform automatic
+     * updates to comply with WordPress plugin guidelines. Only runs when WordPress automatic updates are disabled for
+     * this plugin.
      */
     private function check_github_version(): void
     {
@@ -832,79 +1046,20 @@ class Comfino_Payment_Gateway
             return;
         }
 
-        // Check once per day (at a jittered interval - see next_release_check_interval()).
-        $transientKey = 'comfino_github_version_check';
-        $cachedData = get_transient($transientKey);
-
-        if ($cachedData !== false) {
-            return;
-        }
-
-        // Schedule the check to run in the background.
+        // The notice reads the last known release on every eligible request (until dismissed), not only on the request that refreshed it.
         add_action('admin_notices', [$this, 'display_github_version_notice']);
         // Enqueue the release-description stylesheet used by the notice above (runs before admin_notices).
         add_action('admin_enqueue_scripts', [$this, 'enqueue_release_description_styles']);
 
-        // Perform version check asynchronously.
-        add_action('admin_init', static function () use ($transientKey): void {
-            if (get_transient($transientKey) !== false) {
-                return;
-            }
-
-            /* Claim a short-lived exclusive lock before making the request. admin_init fires on every admin page load
-               and admin-ajax.php request (including WP Heartbeat), so several concurrent requests can each observe the
-               transient as expired before any of them writes it back - without this lock that races into duplicate/bursted
-               release-check calls within the same minute. */
-            $lockKey = 'comfino_github_version_check_lock';
-
-            if (get_transient($lockKey) !== false) {
-                return;
-            }
-
-            set_transient($lockKey, true, 5 * MINUTE_IN_SECONDS);
-
-            try {
-                // Fetch the latest plugin release compatible with this shop's environment from the ComfinoPay API.
-                $release = ApiClient::getInstance()->getLatestPluginRelease('woocommerce');
-            } catch (\Throwable $e) {
-                // Cache failure too - an unreachable/erroring API must not turn this into an hourly retry loop.
-                set_transient($transientKey, ['error' => true], self::next_release_check_interval());
-
-                return;
-            }
-
-            if ($release === null) {
-                set_transient($transientKey, ['error' => true], self::next_release_check_interval());
-
-                return;
-            }
-
-            set_transient(
-                $transientKey,
-                [
-                    'github_version' => $release->version,
-                    'current_version' => PaymentGateway::VERSION,
-                    'download_url' => $release->downloadUrl,
-                    'release_notes_url' => $release->releaseUrl,
-                    'description_html' => $release->descriptionHtml,
-                    'checked_at' => time()
-                ],
-                self::next_release_check_interval()
-            );
+        /* An admin screen of a WooCommerce manager only schedules the check (throttled by an option, never from AJAX,
+           cron, REST or WP-CLI requests); the request to ComfinoPay runs from WP-Cron. Closures: WordPress passes an
+           empty string to callbacks of actions without arguments. */
+        add_action(ReleaseCheck::CRON_HOOK, static function (): void {
+            ReleaseCheck::run();
+        });
+        add_action('admin_init', static function (): void {
+            ReleaseCheck::maybeSchedule();
         }, 20);
-    }
-
-    /**
-     * Seconds until the next release check, randomized around one day.
-     *
-     * Every shop running this plugin activates/upgrades at roughly the same moments (release day), so a fixed
-     * DAY_IN_SECONDS interval makes every installation re-check at the same hour indefinitely, clustering the
-     * requests from many shops. Jittering the interval (+/- 4 hours) makes each installation's check hour drift
-     * randomly from day to day while keeping the check frequency at effectively once per day.
-     */
-    private static function next_release_check_interval(): int
-    {
-        return (int) wp_rand(20 * HOUR_IN_SECONDS, 28 * HOUR_IN_SECONDS);
     }
 }
 
@@ -913,3 +1068,4 @@ global $comfino_payment_gateway;
 $comfino_payment_gateway = Comfino_Payment_Gateway::get_instance();
 
 register_activation_hook(__FILE__, [$comfino_payment_gateway, 'activation_check']);
+register_deactivation_hook(__FILE__, [$comfino_payment_gateway, 'deactivation']);
