@@ -8,7 +8,9 @@ use Comfino\Api\HttpErrorExceptionInterface;
 use Comfino\Common\Backend\RestEndpoint;
 use Comfino\Common\Exception\InvalidRequest;
 use Comfino\Common\Shop\Order\StatusManager;
+use Comfino\Common\Shop\Order\StatusNotificationData;
 use ComfinoExternal\Psr\Http\Message\ServerRequestInterface;
+use ComfinoExternal\Psr\Log\LoggerInterface;
 
 class StatusNotification extends RestEndpoint
 {
@@ -24,16 +26,22 @@ class StatusNotification extends RestEndpoint
      * @var mixed[]
      */
     private $ignoredStatuses;
+    /**
+     * @var \ComfinoExternal\Psr\Log\LoggerInterface|null
+     */
+    private $logger;
     public function __construct(
         string $name,
         string $endpointUrl,
         StatusManager $statusManager,
         array $forbiddenStatuses,
-        array $ignoredStatuses
+        array $ignoredStatuses,
+        ?LoggerInterface $logger = null
     ) {
         $this->statusManager = $statusManager;
         $this->forbiddenStatuses = $forbiddenStatuses;
         $this->ignoredStatuses = $ignoredStatuses;
+        $this->logger = $logger;
         parent::__construct($name, $endpointUrl);
 
         $this->methods = ['POST', 'PUT', 'PATCH'];
@@ -76,7 +84,18 @@ class StatusNotification extends RestEndpoint
         }
 
         try {
-            $this->statusManager->setOrderStatus($requestPayload['externalId'], $requestPayload['status']);
+            $invalidFields = [];
+            $notificationData = StatusNotificationData::fromPayload($requestPayload, $invalidFields);
+
+            if ($invalidFields !== []) {
+                ($nullsafeVariable1 = $this->logger) ? $nullsafeVariable1->warning('Status notification fields of a wrong type ignored: {fields}.', ['fields' => implode(', ', $invalidFields)]) : null;
+            }
+
+            $this->statusManager->setOrderStatus(
+                $requestPayload['externalId'],
+                $requestPayload['status'],
+                $notificationData
+            );
         } catch (\Throwable $e) {
             if ($e instanceof HttpErrorExceptionInterface) {
                 throw $e;
@@ -91,6 +110,18 @@ class StatusNotification extends RestEndpoint
             );
         }
 
-        return null;
+        try {
+            $snapshot = $this->statusManager->getOrderSnapshot($requestPayload['externalId']);
+        } catch (\Throwable $e) {
+            ($nullsafeVariable2 = $this->logger) ? $nullsafeVariable2->error('Order snapshot for the status notification failed: {message}', ['message' => $e->getMessage(), 'exception' => $e]) : null;
+
+            $snapshot = null;
+        }
+
+        if ($snapshot === null) {
+            return null;
+        }
+
+        return ['externalId' => $requestPayload['externalId'], 'status' => $requestPayload['status']] + $snapshot->toArray();
     }
 }

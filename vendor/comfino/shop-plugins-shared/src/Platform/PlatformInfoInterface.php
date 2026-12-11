@@ -37,7 +37,7 @@ interface PlatformInfoInterface
     public function getPluginVersion(): string;
 
     /**
-     * @return array<string,
+     * @return array<string, string>
      */
     public function toArray(): array;
 }

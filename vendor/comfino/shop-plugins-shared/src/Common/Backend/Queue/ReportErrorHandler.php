@@ -26,6 +26,7 @@ final class ReportErrorHandler implements TenantAwareRetryableOperationHandlerIn
     public const OPERATION_TYPE = 'report_error';
 
     /**
+     * @param Client|\Closure(?string): Client $client
      * @param SerializerInterface $serializer
      */
     public function __construct($client, ?SerializerInterface $serializer = null)
@@ -36,6 +37,7 @@ final class ReportErrorHandler implements TenantAwareRetryableOperationHandlerIn
     }
 
     /**
+     * @param array<string, scalar> $payload
      * @throws \Throwable
      */
     public function execute($payload): void
@@ -44,6 +46,7 @@ final class ReportErrorHandler implements TenantAwareRetryableOperationHandlerIn
     }
 
     /**
+     * @param array<string, scalar> $payload
      * @param string|null $tenantKey
      * @throws \Throwable
      * @throws \RuntimeException
@@ -54,7 +57,7 @@ final class ReportErrorHandler implements TenantAwareRetryableOperationHandlerIn
     }
 
     /**
-     * @return array<string,
+     * @return array<string, string>
      * @param \Comfino\Extended\Api\Dto\Plugin\ShopPluginError $error
      * @param \Comfino\Api\SerializerInterface $serializer
      */
@@ -82,6 +85,7 @@ final class ReportErrorHandler implements TenantAwareRetryableOperationHandlerIn
     }
 
     /**
+     * @param array<string, scalar> $data
      * @param \Comfino\Api\SerializerInterface $serializer
      */
     public static function fromQueuePayload($data, $serializer): ShopPluginError

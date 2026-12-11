@@ -10,8 +10,13 @@ class AuthorizationError extends \RuntimeException implements HttpErrorException
 {
     use SensitiveHttpExceptionTrait;
 
+    /**
+     * @var string
+     */
     private $url;
-    
+    /**
+     * @var string
+     */
     private $requestBody;
 
     public function __construct(string $message = '', int $code = 0, ?\Throwable $previous = null, string $url = '', string $requestBody = '')

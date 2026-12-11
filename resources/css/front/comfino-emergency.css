@@ -1,0 +1,36 @@
+/* ComfinoPay emergency mode: used only while the ComfinoPay CDN cannot be reached by the shopper's browser.
+   comfino-emergency.js adds comfino-sdk-emergency to <body>. Every rule is scoped to that class, so nothing here
+   applies while the CDN works. The rules win over the CDN stylesheet (comfino-item-gate-woocommerce.css) that covers
+   the ComfinoPay tile with a loader until the payment window is ready and hides it when the payment window failed. */
+
+.comfino-emergency-note {
+    display: none;
+}
+
+/* Classic checkout and order-pay: show the tile, also when it was marked as failed. */
+body.comfino-sdk-emergency li.wc_payment_method.payment_method_comfino.comfino-payment-method-item--failed {
+    display: block !important;
+}
+
+/* Blocks checkout: the per-method wrapper (both Blocks layouts). */
+body.comfino-sdk-emergency
+.wc-block-components-radio-control-accordion-option.comfino-payment-method-item--failed:has(input[value="comfino"]),
+body.comfino-sdk-emergency
+.wc-block-components-radio-control__option.comfino-payment-method-item--failed:has(input[value="comfino"]) {
+    display: block !important;
+}
+
+body.comfino-sdk-emergency .comfino-payment-method-item__loader,
+body.comfino-sdk-emergency #comfino-paywall-container {
+    display: none !important;
+}
+
+body.comfino-sdk-emergency .comfino-emergency-note {
+    display: block;
+    margin: 0.5em 0;
+}
+
+body.comfino-sdk-emergency img[data-comfino-logo] {
+    max-height: 30px;
+    width: auto;
+}

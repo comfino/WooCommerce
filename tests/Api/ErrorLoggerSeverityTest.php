@@ -16,6 +16,7 @@ use Comfino\ErrorLogger;
 use Comfino\Extended\Api\Dto\Plugin\ErrorSeverity;
 use Comfino\Extended\Api\Dto\Plugin\OperationContext;
 use Comfino\Main;
+use Comfino\Order\LoanSelection;
 
 /**
  * The plugin's ErrorLogger::sendError() maps severity through the shared resolveSeverity(): transient and idempotent
@@ -89,7 +90,7 @@ class ErrorLoggerSeverityTest extends \PHPUnit_Framework_TestCase
 
     public function testSendWarningAcceptsSummaryReport(): void
     {
-        ErrorLogger::sendWarning('configuration_error', OperationContext::OrderCreation, 'LOAN_SELECTION_NOT_POSTED_DEFAULTED', 'Orders submitted without the selected financing offer: 1 since 2026-10-21 08:14:03 UTC.');
+        ErrorLogger::sendWarning('configuration_error', OperationContext::OrderCreation, LoanSelection::CODE_DEFAULTED, 'Orders submitted without the selected financing offer: 1 since 2026-10-21T08.14.03Z.');
 
         $this->assertTrue(true);
     }

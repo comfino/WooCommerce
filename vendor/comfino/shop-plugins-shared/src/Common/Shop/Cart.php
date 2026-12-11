@@ -41,7 +41,9 @@ class Cart implements CartInterface
      * @var CartItemInterface[]
      */
     private $cartItems;
-    
+    /**
+     * @var int[]|null
+     */
     private $cartCategoryIds;
 
     /**

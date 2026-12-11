@@ -18,7 +18,7 @@ use function substr;
 use function ucwords;
 /**
      * @param array $server
-     * @return array<string,
+     * @return array<string, string>
      */
 function request_headers(array $server): array
 {

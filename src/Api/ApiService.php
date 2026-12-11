@@ -2,18 +2,26 @@
 
 namespace Comfino\Api;
 
+use Comfino\Common\Backend\Auth\HmacRequestVerifier;
 use Comfino\Common\Backend\Factory\ApiServiceFactory;
+use Comfino\Common\Backend\Queue\QueueDrainResult;
 use Comfino\Common\Backend\RestEndpoint\CacheInvalidate;
 use Comfino\Common\Backend\RestEndpoint\Configuration;
 use Comfino\Common\Backend\RestEndpoint\StatusNotification;
 use Comfino\Common\Backend\RestEndpointManager;
+use Comfino\Common\Backend\Sdk\SdkStatusRequestHandler;
 use Comfino\Common\Shop\Order\StatusManager;
 use Comfino\Configuration\ConfigManager;
+use Comfino\Configuration\ConfigurationAuditTrail;
 use Comfino\DebugLogger;
 use Comfino\Order\StatusAdapter;
 use Comfino\PaymentGateway;
 use Comfino\PluginShared\CacheManager;
+use Comfino\Queue\ProcessQueueEndpoint;
+use Comfino\Queue\QueueBootstrap;
+use Comfino\Sdk\SdkAvailability;
 use Comfino\View\SettingsForm;
+use ComfinoExternal\Psr\Http\Message\ResponseInterface;
 use ComfinoExternal\Psr\Http\Message\ServerRequestInterface;
 
 if (!defined('ABSPATH')) {
@@ -65,47 +73,53 @@ final class ApiService
     {
         global $comfino_payment_gateway;
 
-        add_filter(
-            'rest_pre_serve_request',
-            static function (bool $served, \WP_HTTP_Response $result, \WP_REST_Request $request, \WP_REST_Server $server): bool {
-                if (is_string($result->get_data()) && strpos($request->get_route(), PaymentGateway::GATEWAY_ID) !== false) {
-                    echo esc_html($result->get_data());
-
-                    $served = true;
-                }
-
-                return $served;
-            },
-            10,
-            4
-        );
-
-        /* Public frontend endpoints - accessible to everyone without authentication.
-           These are called from frontend JavaScript for product widgets and checkout paywall. */
-
-        self::registerWordPressApiEndpoint(
-            'availableOfferTypes',
-            [
-                [
-                    'methods' => \WP_REST_Server::READABLE,
-                    'callback' => function (\WP_REST_Request $request): \WP_REST_Response {
-                        return self::processRequest('availableOfferTypes', $request);
-                    },
-                    'args' => ['product_id' => ['sanitize_callback' => 'absint']],
-                    'permission_callback' => '__return_true',
-                ],
-            ]
-        );
-
-        /* Per-visitor values of the product widget (track ID, logging token): fetched by the product page loader, because
-           the page itself may be served from a full-page cache. Never cached. */
+        /* Public frontend endpoint, accessible without authentication. Per-visitor and visitor-variant values of the
+           product widget (session overlay): fetched by the ComfinoPay widget script from the `sessionUrl` of the widget
+           config, because the page itself may be served from a full-page cache. Never cached. */
         self::registerWordPressApiEndpoint(
             'widgetSession',
             [
                 [
                     'methods' => \WP_REST_Server::READABLE,
-                    'callback' => static function (): \WP_REST_Response {
-                        return self::getWidgetSessionResponse();
+                    'callback' => static function (\WP_REST_Request $request): \WP_REST_Response {
+                        return self::getWidgetSessionResponse($request);
+                    },
+                    'args' => [
+                        'productId' => ['sanitize_callback' => 'absint'],
+                        'product_id' => ['sanitize_callback' => 'absint'],
+                    ],
+                    'permission_callback' => '__return_true',
+                ],
+            ]
+        );
+
+        /* Public frontend endpoint, same-origin only (checked by SdkStatusRequestHandler, no secret: the product page may
+           come from a full-page cache). The local emergency script reports that the shopper's browser could not load
+           the ComfinoPay CDN ("failed") or could again ("recovered"). Never cached, always an empty response. */
+        self::registerWordPressApiEndpoint(
+            'sdkStatus',
+            [
+                [
+                    'methods' => \WP_REST_Server::CREATABLE,
+                    'callback' => static function (\WP_REST_Request $request): \WP_REST_Response {
+                        return self::getSdkStatusResponse($request);
+                    },
+                    'permission_callback' => '__return_true',
+                ],
+            ]
+        );
+
+        /* Drain of the outbound request queue, called by a cron job (system cron, external cron service or ComfinoPay).
+           Server-to-server like the callbacks below, but authenticated by the shared HmacRequestVerifier (HMAC-SHA3-256
+           over the raw body in CR-HMAC-Signature), not by RestEndpointManager::verifyRequest(): the HMAC is the
+           authentication, hence the open permission callback. POST only. */
+        self::registerWordPressApiEndpoint(
+            'processQueue',
+            [
+                [
+                    'methods' => \WP_REST_Server::CREATABLE,
+                    'callback' => static function (\WP_REST_Request $request): \WP_REST_Response {
+                        return self::getProcessQueueResponse($request);
                     },
                     'permission_callback' => '__return_true',
                 ],
@@ -205,11 +219,12 @@ final class ApiService
     public static function registerEndpoints(): void
     {
         self::$endpointUrls = [
-            'availableOfferTypes' => '/availableoffertypes(?:/(?P<product_id>\d+))?',
             'transactionStatus' => '/transactionstatus',
             'configuration' => '/configuration(?:/(?P<vkey>[a-f0-9]+))?',
             'cacheInvalidate' => '/cacheinvalidate',
             'widgetSession' => '/widgetsession',
+            'sdkStatus' => '/sdkstatus',
+            'processQueue' => '/processqueue',
         ];
 
         add_action('rest_api_init', [self::class, 'init']);
@@ -234,19 +249,63 @@ final class ApiService
     }
 
     /**
-     * GET comfino/widgetsession: the per-visitor values of the product widget (track ID, logging token), which must not
-     * be embedded in full-page-cached product pages. Never cached.
+     * GET comfino/widgetsession: the session overlay of the product widget, which must not be embedded in
+     * full-page-cached product pages. The per-visitor values (track ID, logging token), the visitor's cart and the flag
+     * attributes for the promotion line, and with a productId parameter the visitor-variant product values (price, cart
+     * details, available financial products) read for that product, never from the page context. Never cached.
+     *
+     * trackId and loggingToken keep their 4.4 format, so the 4.4 widget loader works against this endpoint.
      */
-    private static function getWidgetSessionResponse(): \WP_REST_Response
+    private static function getWidgetSessionResponse(?\WP_REST_Request $request = null): \WP_REST_Response
     {
-        $values = ConfigManager::isWidgetEnabled()
-            ? array_filter(
-                ConfigManager::getWidgetSessionValues(),
-                static function (?string $value): bool {
+        $values = [];
+
+        if (ConfigManager::isWidgetEnabled()) {
+            $values = ConfigManager::getWidgetSessionValues();
+
+            try {
+                $values += ConfigManager::getWidgetCartSessionValues();
+            } catch (\Throwable $e) {
+                // The overlay is optional: the widget shows no promotion line for the cart.
+                DebugLogger::logEvent('[WIDGET]', 'Widget session cart error', ['error_message' => $e->getMessage()]);
+            }
+
+            try {
+                $values += ConfigManager::getWidgetFlagSessionValues();
+            } catch (\Throwable $e) {
+                // The overlay is optional: the widget shows no promotion line.
+                DebugLogger::logEvent('[WIDGET]', 'Widget session flags error', ['error_message' => $e->getMessage()]);
+            }
+
+            $productId = $request !== null
+                ? absint($request->get_param('productId') ?? $request->get_param('product_id') ?? 0)
+                : 0;
+
+            if ($productId > 0) {
+                try {
+                    $values += ConfigManager::getWidgetProductSessionValues($productId);
+                } catch (\Throwable $e) {
+                    // The overlay is optional: the widget keeps the values of the page.
+                    DebugLogger::logEvent(
+                        '[WIDGET]',
+                        'Widget session product error',
+                        ['error_message' => $e->getMessage()]
+                    );
+                }
+            }
+
+            // Shoppers cannot load the ComfinoPay CDN (the product page itself may come from a full-page cache).
+            if (SdkAvailability::isUnavailable()) {
+                $values['sdkUnavailable'] = true;
+            }
+
+            $values = array_filter(
+                $values,
+                static function ($value): bool {
                     return $value !== null;
                 }
-            )
-            : [];
+            );
+        }
 
         $response = new \WP_REST_Response((object) $values, 200);
 
@@ -255,6 +314,81 @@ final class ApiService
         $response->header('Expires', 'Wed, 11 Jan 1984 05:00:00 GMT');
 
         return $response;
+    }
+
+    /**
+     * POST comfino/sdkstatus: a report of the local emergency script (see SdkAvailability). The body is read up to one
+     * byte over the handler's limit, so a larger body is refused without being read whole.
+     */
+    private static function getSdkStatusResponse(\WP_REST_Request $request): \WP_REST_Response
+    {
+        try {
+            $status = SdkAvailability::handleStatusRequest(
+                $request->get_method(),
+                substr((string) $request->get_body(), 0, SdkStatusRequestHandler::MAX_BODY_BYTES + 1),
+                self::getHeaderValue($request, 'origin'),
+                self::getHeaderValue($request, 'referer'),
+                self::getHeaderValue($request, 'sec_fetch_site'),
+                SdkAvailability::getAllowedHosts()
+            );
+        } catch (\Throwable $e) {
+            $status = 500;
+        }
+
+        $response = new \WP_REST_Response(null, $status);
+
+        $response->header('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0, private');
+        $response->header('Pragma', 'no-cache');
+
+        if ($status === SdkStatusRequestHandler::STATUS_METHOD_NOT_ALLOWED) {
+            $response->header('Allow', 'POST');
+        }
+
+        return $response;
+    }
+
+    /**
+     * POST comfino/processqueue: sends the queued requests that are due (ProcessQueueEndpoint). The body is read up to
+     * one byte over the verifier's limit, so a larger body is refused. Rejected signatures are counted like those of
+     * the other signed endpoints. No answer carries an error detail or the plugin version header.
+     */
+    private static function getProcessQueueResponse(\WP_REST_Request $request): \WP_REST_Response
+    {
+        try {
+            [$status, $body] = ProcessQueueEndpoint::respond(
+                (string) $request->get_method(),
+                substr((string) $request->get_body(), 0, HmacRequestVerifier::MAX_BODY_BYTES + 1),
+                self::getHeaderValue($request, 'cr_hmac_signature'),
+                self::getSignatureKeys(),
+                ConfigManager::isRetryQueueEnabled(),
+                static function (): QueueDrainResult {
+                    return QueueBootstrap::drain();
+                }
+            );
+        } catch (\Throwable $e) {
+            [$status, $body] = [500, []];
+        }
+
+        if ($status === 401 || $status === 403) {
+            SignatureFailureCounter::increment('processQueue');
+        }
+
+        $response = new \WP_REST_Response($status === 200 ? $body : null, $status);
+
+        $response->header('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0, private');
+
+        if ($status === 405) {
+            $response->header('Allow', 'POST');
+        }
+
+        return $response;
+    }
+
+    private static function getHeaderValue(\WP_REST_Request $request, string $name): ?string
+    {
+        $value = $request->get_header($name);
+
+        return is_string($value) ? $value : null;
     }
 
     public static function processRequest(string $endpointName, \WP_REST_Request $request): \WP_REST_Response
@@ -285,7 +419,20 @@ final class ApiService
 
         $apiResponse = new \WP_REST_Response();
 
+        // Remote configuration write: snapshot the remotely writable options for the audit trail.
+        $isConfigurationWrite = $endpointName === 'configuration' && strtoupper($request->get_method()) !== 'GET';
+        $configurationBefore = $isConfigurationWrite ? ConfigManager::getInstance()->returnConfigurationOptions() : [];
+
         $response = $endpointManager->processRequest($endpointName, self::createServerRequest($request));
+
+        if (self::isSignatureRejection($response)) {
+            SignatureFailureCounter::increment($endpointName);
+        } elseif ($isConfigurationWrite && in_array($response->getStatusCode(), [200, 201, 204], true)) {
+            ConfigurationAuditTrail::record(
+                $configurationBefore,
+                ConfigManager::getInstance()->returnConfigurationOptions()
+            );
+        }
 
         foreach ($response->getHeaders() as $headerName => $headerValues) {
             foreach ($headerValues as $headerValue) {
@@ -316,6 +463,15 @@ final class ApiService
         }
 
         return $apiResponse;
+    }
+
+    /**
+     * Whether a signed request was rejected by RestEndpointManager::verifyRequest(): a 401/403 without the
+     * "Comfino-Plugin" header, which the manager adds only to responses of verified requests.
+     */
+    private static function isSignatureRejection(ResponseInterface $response): bool
+    {
+        return in_array($response->getStatusCode(), [401, 403], true) && !$response->hasHeader('Comfino-Plugin');
     }
 
     /**
@@ -394,23 +550,34 @@ final class ApiService
         return get_rest_url(null, $restEndpointPath);
     }
 
+    /**
+     * Keys accepted as request signature secrets: the production key, and the sandbox key only in sandbox mode, both
+     * through filterApiKeys().
+     *
+     * @return string[]
+     */
+    public static function getSignatureKeys(): array
+    {
+        $apiKeys = [ConfigManager::getConfigurationValue('COMFINO_API_KEY')];
+
+        /* The test environment key is accepted only while the shop actually runs in sandbox mode. Accepting
+           both keys at once doubles the signature verification surface without any functional gain, and it
+           mirrors ConfigManager::getApiKey(), which selects a single key by the same flag. */
+        if (ConfigManager::isSandboxMode()) {
+            $apiKeys[] = ConfigManager::getConfigurationValue('COMFINO_SANDBOX_API_KEY');
+        }
+
+        return self::filterApiKeys($apiKeys);
+    }
+
     private static function getEndpointManager(): RestEndpointManager
     {
         if (self::$endpointManager === null) {
-            $apiKeys = [ConfigManager::getConfigurationValue('COMFINO_API_KEY')];
-
-            /* The test environment key is accepted only while the shop actually runs in sandbox mode. Accepting
-               both keys at once doubles the signature verification surface without any functional gain, and it
-               mirrors ConfigManager::getApiKey(), which selects a single key by the same flag. */
-            if (ConfigManager::isSandboxMode()) {
-                $apiKeys[] = ConfigManager::getConfigurationValue('COMFINO_SANDBOX_API_KEY');
-            }
-
             self::$endpointManager = (new ApiServiceFactory())->createService(
                 'WooCommerce',
                 WC_VERSION,
                 PaymentGateway::VERSION,
-                self::filterApiKeys($apiKeys)
+                self::getSignatureKeys()
             );
         }
 

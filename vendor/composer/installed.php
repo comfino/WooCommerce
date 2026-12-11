@@ -3,7 +3,7 @@
         'name' => 'comfino/woocommerce',
         'pretty_version' => 'dev-master',
         'version' => 'dev-master',
-        'reference' => 'f51ce74ec789eefc08fa7c11fe176bebd46ce63d',
+        'reference' => 'ef9b0e470b6464652e4a1a7d653b1fb657561b7b',
         'type' => 'woocommerce-plugin',
         'install_path' => __DIR__ . '/../../',
         'aliases' => array(),
@@ -58,7 +58,7 @@
         'comfino/shop-plugins-shared' => array(
             'pretty_version' => 'dev-master',
             'version' => 'dev-master',
-            'reference' => '48d5cd211670711c03b8170a0e7a76de824345d0',
+            'reference' => '68513ea23051a20fbcff77de79ccf6d9b5e15d6c',
             'type' => 'library',
             'install_path' => __DIR__ . '/../comfino/shop-plugins-shared',
             'aliases' => array(
@@ -69,7 +69,7 @@
         'comfino/woocommerce' => array(
             'pretty_version' => 'dev-master',
             'version' => 'dev-master',
-            'reference' => 'f51ce74ec789eefc08fa7c11fe176bebd46ce63d',
+            'reference' => 'ef9b0e470b6464652e4a1a7d653b1fb657561b7b',
             'type' => 'woocommerce-plugin',
             'install_path' => __DIR__ . '/../../',
             'aliases' => array(),

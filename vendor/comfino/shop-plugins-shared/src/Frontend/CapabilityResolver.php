@@ -20,7 +20,7 @@ final class CapabilityResolver
 {
     /**
      * @param string $family
-     * @return array<string,
+     * @return array<string, bool>
      */
     public static function fromThemeFamily(string $family): array
     {

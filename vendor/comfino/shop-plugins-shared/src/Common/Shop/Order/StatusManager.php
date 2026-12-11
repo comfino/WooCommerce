@@ -49,6 +49,9 @@ class StatusManager
 
     public const DEFAULT_FORBIDDEN_STATUSES = [self::STATUS_RESIGN];
 
+    /**
+     * @var array<string, self>
+     */
     private static $instances = [];
 
     /**
@@ -69,12 +72,26 @@ class StatusManager
     /**
      * @param string $externalId
      * @param string $status
+     * @param \Comfino\Common\Shop\Order\StatusNotificationData|null $data
      */
-    public function setOrderStatus($externalId, $status): void
+    public function setOrderStatus($externalId, $status, $data = null): void
     {
-        $this->applicationContext()->apply(function () use ($externalId, $status) {
-            return $this->orderStatusAdapter->setStatus($externalId, $status);
-        });
+        $this->applicationContext()->apply(
+            function () use ($externalId, $status) {
+                return $this->orderStatusAdapter->setStatus($externalId, $status);
+            },
+            $data
+        );
+    }
+
+    /**
+     * @param string $externalId
+     */
+    public function getOrderSnapshot($externalId): ?OrderSnapshot
+    {
+        return $this->orderStatusAdapter instanceof OrderSnapshotProviderInterface
+            ? $this->orderStatusAdapter->getOrderSnapshot($externalId)
+            : null;
     }
 
     public function applicationContext(): StatusApplicationContext

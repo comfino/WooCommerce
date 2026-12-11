@@ -15,9 +15,13 @@ use ComfinoExternal\Monolog\Utils;
 class PsrLogMessageProcessor implements ProcessorInterface
 {
     const SIMPLE_DATE = "Y-m-d\\TH:i:s.uP";
-    
+    /**
+     * @var string|null
+     */
     private $dateFormat;
-    
+    /**
+     * @var bool
+     */
     private $removeUsedContextFields;
     /**
      * @param string|null $dateFormat

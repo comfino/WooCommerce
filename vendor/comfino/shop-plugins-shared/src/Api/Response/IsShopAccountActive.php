@@ -6,6 +6,9 @@ namespace Comfino\Api\Response;
 
 class IsShopAccountActive extends Base
 {
+    /**
+     * @var bool
+     */
     public $isActive;
 
     /**

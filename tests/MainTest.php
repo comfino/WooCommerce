@@ -3,6 +3,8 @@
 namespace Comfino\Tests;
 
 use Comfino\Main;
+use Comfino\PaymentGateway;
+use Comfino\View\FrontendManager;
 
 class MainTest extends \PHPUnit_Framework_TestCase
 {
@@ -116,11 +118,23 @@ class MainTest extends \PHPUnit_Framework_TestCase
     {
         $testDir = '/test/uninstall/dir';
 
+        set_transient('comfino_loan_selection_warning_loan_sel_defaulted', ['since' => 1, 'count' => 2], 3600);
+        set_transient('comfino_loan_selection_warning_loan_sel_sdk_unavail', ['since' => 1, 'count' => 1], 3600);
+        update_user_meta(1, 'comfino_release_notice_dismissed', '4.6.0');
+        update_user_meta(2, 'comfino_debug_notice_dismissed', true);
+        update_user_meta(2, 'other_plugin_meta', 'kept');
+
         // unstall() should not throw exceptions.
         Main::uninstall($testDir);
 
-        // Verify it completes without errors (no assertion needed, just checking no exception).
         $this->assertEquals($testDir, Main::getPluginDirectory());
+
+        // No shop data left behind: counters and per-user notice dismissals.
+        $this->assertFalse(get_transient('comfino_loan_selection_warning_loan_sel_defaulted'));
+        $this->assertFalse(get_transient('comfino_loan_selection_warning_loan_sel_sdk_unavail'));
+        $this->assertSame('', get_user_meta(1, 'comfino_release_notice_dismissed', true));
+        $this->assertSame('', get_user_meta(2, 'comfino_debug_notice_dismissed', true));
+        $this->assertSame('kept', get_user_meta(2, 'other_plugin_meta', true));
     }
 
     public function testInstall(): void
@@ -176,5 +190,84 @@ class MainTest extends \PHPUnit_Framework_TestCase
         Main::updateUpgradeLog($testContent);
 
         $this->assertTrue(true);
+    }
+
+    public function testRenderGuardedPassesOutputThrough(): void
+    {
+        ob_start();
+        Main::renderGuarded(static function (): void { echo '<script type="application/json"></script>'; }, 'Test');
+
+        $this->assertSame('<script type="application/json"></script>', ob_get_clean());
+    }
+
+    public function testFailingWidgetRendererLeavesPageOutputIntact(): void
+    {
+        TestState::reset();
+
+        $bufferLevel = ob_get_level();
+
+        ob_start();
+        echo '<meta name="before">';
+
+        // Stub renderer failing like a half-updated installation, after printing part of its output.
+        Main::renderGuarded(
+            static function (): void {
+                echo '<script type="application/json" id="comfino-widget-config">{"partial":';
+
+                throw new \Error('Class "Comfino\\View\\FrontendManager" not found');
+            },
+            'Widget rendering error'
+        );
+
+        echo '<meta name="after">';
+
+        $this->assertSame('<meta name="before"><meta name="after">', ob_get_clean());
+        $this->assertSame($bufferLevel, ob_get_level());
+
+        TestState::reset();
+    }
+
+    public function testRenderingErrorWithoutFrontendManagerGoesToPhpErrorLogOnceAnHour(): void
+    {
+        TestState::reset();
+
+        $logFile = tempnam(sys_get_temp_dir(), 'comfino-error-log');
+        $previousErrorLog = ini_set('error_log', $logFile);
+        TestState::setStatic(Main::class, 'renderingErrorHandler', 'Comfino\\Tests\\MissingFrontendManager');
+
+        try {
+            ob_start();
+
+            for ($i = 0; $i < 3; $i++) {
+                Main::renderGuarded(
+                    static function (): void {
+                        throw new \Error('Call to undefined method isPaywallTrackingEnabled()');
+                    },
+                    'Widget rendering error'
+                );
+            }
+
+            $this->assertSame('', ob_get_clean());
+            $this->assertSame(
+                1,
+                substr_count((string) file_get_contents($logFile), 'ComfinoPay: Widget rendering error')
+            );
+            $this->assertNotFalse(get_transient('comfino_rendering_error_logged'));
+        } finally {
+            TestState::setStatic(Main::class, 'renderingErrorHandler', FrontendManager::class);
+            ini_set('error_log', $previousErrorLog === false ? '' : $previousErrorLog);
+            unlink($logFile);
+            TestState::reset();
+        }
+    }
+
+    public function testReleaseVersionsMatch(): void
+    {
+        // The plugin disables its storefront hooks when these differ: bump them together.
+        $this->assertSame(PaymentGateway::VERSION, Main::RELEASE_VERSION);
+        $mainFile = file_get_contents(dirname(__DIR__) . '/comfino-payment-gateway.php');
+
+        $this->assertSame(1, preg_match('/^\s*\*\s*Version:\s*(\S+)/m', $mainFile, $match));
+        $this->assertSame(PaymentGateway::VERSION, $match[1]);
     }
 }

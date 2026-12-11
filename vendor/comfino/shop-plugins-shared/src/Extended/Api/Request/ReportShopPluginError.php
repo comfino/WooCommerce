@@ -174,7 +174,8 @@ class ReportShopPluginError extends Request
     }
 
     /**
-     * @return array<string,
+     * @param array<array-key, mixed> $environment
+     * @return array<string, string>
      */
     private static function sanitizeEnvironment(array $environment): array
     {

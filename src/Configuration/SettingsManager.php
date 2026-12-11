@@ -3,6 +3,7 @@
 namespace Comfino\Configuration;
 
 use Comfino\Api\ApiClient;
+use Comfino\Api\ApiHealth;
 use Comfino\Api\Dto\Payment\LoanTypeEnum;
 use Comfino\Common\Backend\Payment\ProductTypeFilter\FilterByExcludedCategory;
 use Comfino\Common\Backend\Payment\ProductTypeFilter\FilterByExcludedProductId;
@@ -32,10 +33,16 @@ final class SettingsManager
      */
     private const FALLBACK_CACHE_TTL = 3600;
 
+    /**
+     * Upper bound, in seconds, of the random jitter added to {@see self::FALLBACK_CACHE_TTL}, so that lists written
+     * together (plugin release, cache invalidation, cache purge) don't expire, and are fetched again, at the same time.
+     */
+    private const FALLBACK_CACHE_TTL_JITTER = 900;
+
     private const NEGATIVE_CACHE_TTL = 300;
 
-    /** @var ProductTypeFilterManager */
-    private static $filterManager;
+    /** @var array<string, ProductTypeFilterManager> Filter managers by product types list type */
+    private static $filterManager = [];
 
     public static function getProductTypesSelectList(string $listType): array
     {
@@ -355,6 +362,23 @@ final class SettingsManager
     }
 
     /**
+     * The cache lifetime to use: the cache lifetime sent by the API when positive, else {@see self::FALLBACK_CACHE_TTL}
+     * plus a random jitter of up to {@see self::FALLBACK_CACHE_TTL_JITTER} seconds.
+     */
+    private static function resolveCacheTtl(int $headerTtl): int
+    {
+        if ($headerTtl > 0) {
+            return $headerTtl;
+        }
+
+        try {
+            return self::FALLBACK_CACHE_TTL + random_int(0, self::FALLBACK_CACHE_TTL_JITTER);
+        } catch (\Throwable $e) {
+            return self::FALLBACK_CACHE_TTL;
+        }
+    }
+
+    /**
      * Reads an API-backed list through the cache. A failed API call is not repeated for NEGATIVE_CACHE_TTL seconds
      * (one report per window instead of one per page view), and meanwhile the last good list is served as a stale copy.
      *
@@ -388,8 +412,11 @@ final class SettingsManager
         try {
             [$list, $cacheTtl] = $fetchList();
 
+            // ComfinoPay answered: closes the circuit that withdraws the payment option (ApiHealth).
+            ApiHealth::recordSuccess();
+
             // A missing, zero or negative cache TTL must not mean "never expires" (CacheManager::set() semantics).
-            CacheManager::set($cacheKey, $list, $cacheTtl > 0 ? $cacheTtl : self::FALLBACK_CACHE_TTL, [$cacheTag]);
+            CacheManager::set($cacheKey, $list, self::resolveCacheTtl((int) $cacheTtl), [$cacheTag]);
             // Untagged and without expiry: survives invalidation, used only while the API is failing.
             CacheManager::set("$cacheKey.stale", $list);
 
@@ -401,7 +428,11 @@ final class SettingsManager
         } catch (\Throwable $e) {
             CacheManager::set("$cacheKey.failed", $e->getMessage(), self::NEGATIVE_CACHE_TTL);
 
-            ApiClient::processApiError('Settings error on page "' . Main::getCurrentUrl() . '" (ComfinoPay API)', $e, OperationContext::Configuration);
+            ApiClient::processApiError(
+                'Settings error on page "' . Main::getCurrentPath() . '" (ComfinoPay API)',
+                $e,
+                OperationContext::Configuration
+            );
 
             if (is_array($staleList)) {
                 return $staleList;
@@ -417,15 +448,19 @@ final class SettingsManager
 
     private static function getFilterManager(string $listType): ProductTypeFilterManager
     {
-        if (self::$filterManager === null) {
-            self::$filterManager = ProductTypeFilterManager::getInstance();
+        /* One filter manager per list type: the filters depend on it (paywall and widget lists differ), so the shared
+           singleton must not be used here. */
+        if (!isset(self::$filterManager[$listType])) {
+            $filterManager = new ProductTypeFilterManager();
 
             foreach (self::buildFiltersList($listType) as $filter) {
-                self::$filterManager->addFilter($filter);
+                $filterManager->addFilter($filter);
             }
+
+            self::$filterManager[$listType] = $filterManager;
         }
 
-        return self::$filterManager;
+        return self::$filterManager[$listType];
     }
 
     /**

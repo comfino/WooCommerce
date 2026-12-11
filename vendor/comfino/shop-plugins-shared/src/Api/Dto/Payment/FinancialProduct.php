@@ -6,38 +6,73 @@ namespace Comfino\Api\Dto\Payment;
 
 class FinancialProduct
 {
+    /**
+     * @var string
+     */
     public $name;
-    
+    /**
+     * @var LoanTypeEnum
+     */
     public $type;
-    
+    /**
+     * @var string
+     */
     public $creditorName;
-    
+    /**
+     * @var string
+     */
     public $description;
-    
+    /**
+     * @var string
+     */
     public $icon;
-    
+    /**
+     * @var int
+     */
     public $instalmentAmount;
-    
+    /**
+     * @var int
+     */
     public $toPay;
-    
+    /**
+     * @var int
+     */
     public $loanTerm;
-    
+    /**
+     * @var float
+     */
     public $rrso;
-    
+    /**
+     * @var string
+     */
     public $representativeExample;
-    
+    /**
+     * @var string|null
+     */
     public $remarks;
-    
+    /**
+     * @var LoanParameters[]
+     */
     public $loanParameters;
-    
+    /**
+     * @var int|null
+     */
     public $initialPaymentValue;
-    
+    /**
+     * @var float|null
+     */
     public $initialPaymentRate;
-    
+    /**
+     * @var int|null
+     */
     public $redemptionPaymentValue;
-    
+    /**
+     * @var float|null
+     */
     public $redemptionPaymentRate;
-    
+    /**
+     * @var float|null
+     */
     public $offerRate;
 
     /**

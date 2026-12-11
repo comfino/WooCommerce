@@ -6,24 +6,45 @@ namespace Comfino\Api\Dto\Order\Cart;
 
 class CartItem
 {
+    /**
+     * @var string
+     */
     public $name;
-    
+    /**
+     * @var int
+     */
     public $price;
-    
+    /**
+     * @var int|null
+     */
     public $netPrice;
-    
+    /**
+     * @var int|null
+     */
     public $vatRate;
-    
+    /**
+     * @var int|null
+     */
     public $vatAmount;
-    
+    /**
+     * @var int
+     */
     public $quantity;
-    
+    /**
+     * @var string|null
+     */
     public $externalId;
-    
+    /**
+     * @var string|null
+     */
     public $photoUrl;
-    
+    /**
+     * @var string|null
+     */
     public $ean;
-    
+    /**
+     * @var string|null
+     */
     public $category;
 
     /**

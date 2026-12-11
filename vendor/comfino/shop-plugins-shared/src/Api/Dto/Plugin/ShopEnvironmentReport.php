@@ -43,7 +43,7 @@ final class ShopEnvironmentReport
      */
     public $currency;
     /**
-     * @var array<string,
+     * @var array<string, bool>
      */
     public $capabilities = [];
     /**
@@ -51,7 +51,7 @@ final class ShopEnvironmentReport
      */
     public $testProductUrl;
     /**
-     * @var array<string,
+     * @var array<string, mixed>
      */
     public $meta = [];
     /**
@@ -64,7 +64,9 @@ final class ShopEnvironmentReport
      * @param ShopTheme $theme
      * @param string $language
      * @param string $currency
+     * @param array<string, bool> $capabilities
      * @param string|null $testProductUrl
+     * @param array<string, mixed> $meta
      */
     public function __construct(string $platform, string $platformName, string $platformVersion, ?string $platformEdition, string $platformDomain, string $pluginVersion, ShopTheme $theme, string $language, string $currency, array $capabilities = [], ?string $testProductUrl = null, array $meta = [])
     {

@@ -23,6 +23,10 @@ class StubApiClient extends \Comfino\Common\Api\Client
     public $productTypesException;
     /** @var \Comfino\Extended\Api\Response\ClaimErrorLoggingToken|\Throwable|null Null reproduces the shared client's swallowed request error */
     public $claimTokenResult;
+    /** @var \Comfino\Extended\Api\Response\GetLatestPluginRelease|\Throwable|null Null: failed release check */
+    public $latestReleaseResult;
+    /** @var array[] Arguments of every getLatestPluginRelease() call: [platform, updateNotice] */
+    public $latestReleaseCalls = [];
 
     public function __construct()
     {
@@ -107,6 +111,47 @@ class StubApiClient extends \Comfino\Common\Api\Client
         }
 
         return $this->claimTokenResult;
+    }
+
+    /**
+     * @param string $platform
+     * @param array|null $updateNotice
+     *
+     * @return \Comfino\Extended\Api\Response\GetLatestPluginRelease|null
+     */
+    public function getLatestPluginRelease($platform, $updateNotice = null): ?\Comfino\Extended\Api\Response\GetLatestPluginRelease
+    {
+        $this->recordCall('getLatestPluginRelease');
+        $this->latestReleaseCalls[] = [$platform, $updateNotice];
+
+        if ($this->latestReleaseResult instanceof \Throwable) {
+            throw $this->latestReleaseResult;
+        }
+
+        return $this->latestReleaseResult;
+    }
+
+    /**
+     * Release response without a request (properties set directly).
+     */
+    public static function createRelease(string $version): \Comfino\Extended\Api\Response\GetLatestPluginRelease
+    {
+        $release = (new \ReflectionClass(\Comfino\Extended\Api\Response\GetLatestPluginRelease::class))
+            ->newInstanceWithoutConstructor();
+        $release->platform = 'woocommerce';
+        $release->version = $version;
+        $release->downloadUrl = 'https://github.com/comfino/WooCommerce/releases/download/' . $version . '/comfino.zip';
+        $release->releaseUrl = 'https://github.com/comfino/WooCommerce/releases/tag/' . $version;
+        $release->descriptionHtml = '<p>What is new</p>';
+
+        return $release;
+    }
+
+    public function getWidgetTypes($useNewApi = true): \Comfino\Api\Response\GetWidgetTypes
+    {
+        $this->recordCall('getWidgetTypes');
+
+        throw new \RuntimeException('No widget types configured in the stub.');
     }
 
     public function getCallCount(string $method): int

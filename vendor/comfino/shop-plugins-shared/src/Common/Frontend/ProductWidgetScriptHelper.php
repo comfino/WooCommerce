@@ -19,6 +19,8 @@ class ProductWidgetScriptHelper
         'loggingToken',
         'trackId',
         'trackingConsent',
+        
+        'consentControl',
         'components',
         'container',
         'widgetTargetSelector',
@@ -46,6 +48,8 @@ class ProductWidgetScriptHelper
         'productId',
         'productCartDetails',
         'shopEnvironment',
+        
+        'sessionUrl',
     ];
 
     /**
@@ -70,7 +74,8 @@ class ProductWidgetScriptHelper
     }
 
     /**
-     * @return array<string,
+     * @param array<string, mixed> $values
+     * @return array<string, mixed>
      */
     public static function buildConfig($values): array
     {
@@ -86,6 +91,7 @@ class ProductWidgetScriptHelper
     }
 
     /**
+     * @param array<string, mixed> $config
      * @param string $scriptUrl
      * @return string
      */

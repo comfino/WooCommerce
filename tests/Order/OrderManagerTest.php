@@ -21,15 +21,11 @@ class OrderManagerTest extends \PHPUnit_Framework_TestCase
     public function testGetShopCartFromWCCart(): void
     {
         $wcCart = new \WC_Cart();
-        $priceModifier = 500;
 
-        $cart = OrderManager::getShopCart($wcCart, $priceModifier);
+        $cart = OrderManager::getShopCart($wcCart);
 
         $this->assertGreaterThan(0, $cart->getTotalValue());
-
-        // Total should be cart total + price modifier.
-        $expectedTotal = (int) round($wcCart->get_total('edit') * 100) + $priceModifier;
-        $this->assertEquals($expectedTotal, $cart->getTotalValue());
+        $this->assertEquals((int) round($wcCart->get_total('edit') * 100), $cart->getTotalValue());
 
         $cartItems = $cart->getCartItems();
 
@@ -40,6 +36,18 @@ class OrderManagerTest extends \PHPUnit_Framework_TestCase
             $this->assertInstanceOf(Product::class, $cartItem->getProduct());
             $this->assertGreaterThan(0, $cartItem->getQuantity());
         }
+    }
+
+    /**
+     * A fee belongs in the WooCommerce cart (it is in the cart total already): the dead price modifier parameter is
+     * gone, so nothing can add a fee a second time.
+     */
+    public function testGetShopCartHasNoPriceModifierParameter(): void
+    {
+        $parameters = (new \ReflectionMethod(OrderManager::class, 'getShopCart'))->getParameters();
+
+        $this->assertCount(1, $parameters);
+        $this->assertSame('cart', $parameters[0]->getName());
     }
 
     /**

@@ -10,12 +10,21 @@ class AccessDenied extends \RuntimeException implements HttpErrorExceptionInterf
 {
     use SensitiveHttpExceptionTrait;
 
+    /**
+     * @var string
+     */
     private $url;
-    
+    /**
+     * @var string
+     */
     private $requestBody;
-    
+    /**
+     * @var string
+     */
     private $responseBody;
-    
+    /**
+     * @var bool
+     */
     private $idempotentFailure = false;
 
     public function __construct(string $message = '', int $code = 0, ?\Throwable $previous = null, string $url = '', string $requestBody = '', string $responseBody = '')

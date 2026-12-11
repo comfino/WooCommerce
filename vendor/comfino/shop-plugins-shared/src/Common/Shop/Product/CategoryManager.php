@@ -42,6 +42,7 @@ class CategoryManager
     /**
      * @param Node $parentNode
      * @param Category $category
+     * @param array<int, Node> $index
      * @return Node
      */
     private static function processCategory(Node $parentNode, Category $category, array &$index): Node

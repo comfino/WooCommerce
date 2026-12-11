@@ -88,24 +88,45 @@ class Client
 
     public const TRACK_ID_PATTERN = '/^[A-Za-z0-9_.:-]{1,128}$/';
 
+    /**
+     * @var string
+     */
     protected $apiLanguage = 'pl';
-    
+    /**
+     * @var string
+     */
     protected $apiCurrency = 'PLN';
-    
+    /**
+     * @var string|null
+     */
     protected $customApiHost;
-    
+    /**
+     * @var string|null
+     */
     protected $customUserAgent;
-    
+    /**
+     * @var string[]
+     */
     protected $customHeaders = [];
-    
+    /**
+     * @var string
+     */
     protected $clientHostName = '';
-    
+    /**
+     * @var bool
+     */
     protected $isSandboxMode = false;
-    
+    /**
+     * @var Request|null
+     */
     protected $request;
-    
+    /**
+     * @var ResponseInterface|null
+     */
     protected $response;
-    
+    /**
+     * @var string|null
+     */
     private $trackId;
 
     /**

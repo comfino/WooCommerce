@@ -20,6 +20,9 @@ class OptionsResolverIntrospector
     public function __construct(OptionsResolver $optionsResolver)
     {
         $this->get = \Closure::bind(function ($property, $option, $message) {
+            /**
+     * @var OptionsResolver $this
+     */
             if (!$this->isDefined($option)) {
                 throw new UndefinedOptionsException(sprintf('The option "%s" does not exist.', $option));
             }

@@ -119,13 +119,14 @@ class Client extends \Comfino\Extended\Api\Client
         ksort($currentOptions);
         ksort($newOptions);
 
+        $this->connectionMaxNumAttempts = $connectionMaxNumAttempts;
+
         if ($this->connectionTimeout === $connectionTimeout && $this->transferTimeout === $transferTimeout && $currentOptions === $newOptions) {
             return;
         }
 
         $this->connectionTimeout = $connectionTimeout;
         $this->transferTimeout = $transferTimeout;
-        $this->connectionMaxNumAttempts = $connectionMaxNumAttempts;
         $this->options = $options;
 
         $this->client = $this->createClient($connectionTimeout, $transferTimeout, $options);
@@ -235,7 +236,7 @@ class Client extends \Comfino\Extended\Api\Client
     }
 
     /**
-     * @return array{int,
+     * @return array{int, int, int}
      */
     private static function normalizeTransport(int $connectionTimeout, int $transferTimeout, int $connectionMaxNumAttempts): array
     {

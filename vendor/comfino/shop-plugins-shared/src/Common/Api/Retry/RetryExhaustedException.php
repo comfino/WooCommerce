@@ -119,8 +119,14 @@ class RetryExhaustedException extends \RuntimeException
         return $exception;
     }
 
+    /**
+     * @var string|null
+     */
     private $requestUri;
 
+    /**
+     * @var string|null
+     */
     private $requestBody;
 
     /**
