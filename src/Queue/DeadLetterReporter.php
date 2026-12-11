@@ -38,6 +38,14 @@ final class DeadLetterReporter implements DeadLetterReporterInterface
                 return;
             }
 
+            // Given up by a drain: the order still says the cancellation will be sent again automatically.
+            if (CancelOrderHandler::isDraining()) {
+                CancelOrderHandler::addOrderNote(
+                    (int) ($request->payload['wcOrderId'] ?? 0),
+                    __('Order cancellation could not be sent to ComfinoPay.', 'comfino-payment-gateway')
+                );
+            }
+
             /* Reported without counting toward the payment-option circuit: a request given up after its last attempt
                says nothing about whether ComfinoPay answers now. */
             ApiClient::reportApiError(

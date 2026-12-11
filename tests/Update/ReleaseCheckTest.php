@@ -292,6 +292,20 @@ class ReleaseCheckTest extends \PHPUnit_Framework_TestCase
         $this->assertSame(1, $updateNotice['notices'][0]['shownDays']);
     }
 
+    public function testDescriptionKeepsTextFormattingOnly(): void
+    {
+        // The notice links only to WordPress screens and WordPress.org, and loads nothing from other hosts.
+        $description = ReleaseCheck::sanitizeDescription(
+            '<h3>ComfinoPay 4.6.0</h3><p>See the <a href="https://github.com/comfino/x">full changelog</a>.</p>' .
+            '<img src="https://comfino.pl/img/logo.png" alt="logo"><ul><li><strong>Fixed</strong> things</li></ul>'
+        );
+
+        $this->assertSame(
+            '<h3>ComfinoPay 4.6.0</h3><p>See the full changelog.</p><ul><li><strong>Fixed</strong> things</li></ul>',
+            $description
+        );
+    }
+
     public function testClearRemovesStateAndScheduledCheck(): void
     {
         ReleaseCheck::maybeSchedule(self::NOW);

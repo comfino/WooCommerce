@@ -365,6 +365,19 @@ final class LoanSelection
     }
 
     /**
+     * Removes the substitution record of an earlier application, when the order is sent again without a substitute.
+     */
+    public static function clearSubstitution(\WC_Order $order): void
+    {
+        if ($order->get_meta(self::SUBSTITUTION_META_KEY) === '') {
+            return;
+        }
+
+        $order->delete_meta_data(self::SUBSTITUTION_META_KEY);
+        $order->save();
+    }
+
+    /**
      * Records a replaced selection on the order: meta for support and diagnostics and a private note for the merchant.
      *
      * @param array{0: string, 1: int}|null $requested
@@ -424,6 +437,16 @@ final class LoanSelection
     }
 
     /**
+     * Removes the occurrence counters of all report codes (plugin uninstall).
+     */
+    public static function clearOccurrenceState(): void
+    {
+        foreach ([self::CODE_DEFAULTED, self::CODE_SDK_UNAVAILABLE] as $code) {
+            delete_transient(self::STATE_TRANSIENT_PREFIX . strtolower($code));
+        }
+    }
+
+    /**
      * Occurrences of a code counted since the last report to ComfinoPay (diagnostics tab). Read-only.
      *
      * @param string $code One of the CODE_* constants.
@@ -470,7 +493,7 @@ final class LoanSelection
                 OperationContext::OrderCreation,
                 $code,
                 sprintf(
-                    'Orders submitted without the selected financing offer: %d since %s (missing in the latest: %s), checkout %s, %s.',
+                    'Orders submitted without the selected financing offer: %d since %s (missing or invalid in the latest: %s), checkout %s, %s.',
                     $summary['count'],
                     /* No colons: the ComfinoPay log redactor takes "hh:mm:ss" for an IPv6 address. */
                     gmdate('Y-m-d\\TH.i.s', $summary['since']) . 'Z',

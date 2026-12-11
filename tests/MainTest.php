@@ -118,11 +118,23 @@ class MainTest extends \PHPUnit_Framework_TestCase
     {
         $testDir = '/test/uninstall/dir';
 
+        set_transient('comfino_loan_selection_warning_loan_sel_defaulted', ['since' => 1, 'count' => 2], 3600);
+        set_transient('comfino_loan_selection_warning_loan_sel_sdk_unavail', ['since' => 1, 'count' => 1], 3600);
+        update_user_meta(1, 'comfino_release_notice_dismissed', '4.6.0');
+        update_user_meta(2, 'comfino_debug_notice_dismissed', true);
+        update_user_meta(2, 'other_plugin_meta', 'kept');
+
         // unstall() should not throw exceptions.
         Main::uninstall($testDir);
 
-        // Verify it completes without errors (no assertion needed, just checking no exception).
         $this->assertEquals($testDir, Main::getPluginDirectory());
+
+        // No shop data left behind: counters and per-user notice dismissals.
+        $this->assertFalse(get_transient('comfino_loan_selection_warning_loan_sel_defaulted'));
+        $this->assertFalse(get_transient('comfino_loan_selection_warning_loan_sel_sdk_unavail'));
+        $this->assertSame('', get_user_meta(1, 'comfino_release_notice_dismissed', true));
+        $this->assertSame('', get_user_meta(2, 'comfino_debug_notice_dismissed', true));
+        $this->assertSame('kept', get_user_meta(2, 'other_plugin_meta', true));
     }
 
     public function testInstall(): void

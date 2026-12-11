@@ -177,10 +177,12 @@ final class OutboundRequestQueue
         }
 
         $now = $this->clock->now();
+        
+        $waitingNotDue = $this->countNotDue($now, $tenantKey);
         $partitions = $this->duePartitions($maxItems, $now, $tenantKey);
 
         if ($partitions === []) {
-            return new QueueDrainResult(0, 0, 0, $this->storage->count($tenantKey));
+            return new QueueDrainResult(0, 0, 0, $this->storage->count($tenantKey), false, false, [], $waitingNotDue ?? 0);
         }
 
         $state = new DrainState();
@@ -227,9 +229,23 @@ final class OutboundRequestQueue
             $state->pausedTenants !== [] && $state->processed === 0,
             false,
             $state->pausedTenants,
-            $state->notDue,
+            
+            $waitingNotDue ?? $state->notDue,
             $state->pauseReasons
         );
+    }
+
+    private function countNotDue(int $now, ?string $tenantKey): ?int
+    {
+        if (!$this->storage instanceof NotDueCountingStorageInterface) {
+            return null;
+        }
+
+        try {
+            return $this->storage->countNotDue($now, $tenantKey);
+        } catch (\Throwable $exception) {
+            return null;
+        }
     }
 
     /**

@@ -463,6 +463,7 @@ class ComposerStaticInit116d5c55f52c1dd381de94d6b503e7ef
         'Comfino\\Common\\Backend\\Queue\\DeadLetterReporterInterface' => __DIR__ . '/..' . '/comfino/shop-plugins-shared/src/Common/Backend/Queue/DeadLetterReporterInterface.php',
         'Comfino\\Common\\Backend\\Queue\\DrainState' => __DIR__ . '/..' . '/comfino/shop-plugins-shared/src/Common/Backend/Queue/DrainState.php',
         'Comfino\\Common\\Backend\\Queue\\JitterInterface' => __DIR__ . '/..' . '/comfino/shop-plugins-shared/src/Common/Backend/Queue/JitterInterface.php',
+        'Comfino\\Common\\Backend\\Queue\\NotDueCountingStorageInterface' => __DIR__ . '/..' . '/comfino/shop-plugins-shared/src/Common/Backend/Queue/NotDueCountingStorageInterface.php',
         'Comfino\\Common\\Backend\\Queue\\OutboundRequestQueue' => __DIR__ . '/..' . '/comfino/shop-plugins-shared/src/Common/Backend/Queue/OutboundRequestQueue.php',
         'Comfino\\Common\\Backend\\Queue\\OutboundRequestQueueProcessor' => __DIR__ . '/..' . '/comfino/shop-plugins-shared/src/Common/Backend/Queue/OutboundRequestQueueProcessor.php',
         'Comfino\\Common\\Backend\\Queue\\QueueDatabaseAdapterInterface' => __DIR__ . '/..' . '/comfino/shop-plugins-shared/src/Common/Backend/Queue/QueueDatabaseAdapterInterface.php',

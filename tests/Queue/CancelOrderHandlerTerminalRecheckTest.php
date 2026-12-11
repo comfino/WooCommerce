@@ -56,6 +56,7 @@ class CancelOrderHandlerTerminalRecheckTest extends \PHPUnit_Framework_TestCase
 
     public function tearDown(): void
     {
+        CancelOrderHandler::setDraining(false);
         TestState::reset();
 
         parent::tearDown();
@@ -99,6 +100,34 @@ class CancelOrderHandlerTerminalRecheckTest extends \PHPUnit_Framework_TestCase
         $this->handler->execute(['orderId' => 'WC-123', 'wcOrderId' => 123]);
 
         $this->assertSame(['WC-123'], $this->apiClient->cancelledOrderIds);
+    }
+
+    public function testCancellationSentByADrainGetsAnOrderNote(): void
+    {
+        // The order said the cancellation would be sent again automatically: it must also say when it was sent.
+        CancelOrderHandler::setDraining(true);
+
+        $this->handler->execute(['orderId' => 'WC-123', 'wcOrderId' => 123]);
+
+        $this->assertSame(['Order cancellation sent to ComfinoPay.'], $this->order->notes);
+    }
+
+    public function testInlineAttemptAddsNoNote(): void
+    {
+        // ShopStatusManager notes the result of the inline attempt itself.
+        $this->handler->execute(['orderId' => 'WC-123', 'wcOrderId' => 123]);
+
+        $this->assertSame([], $this->order->notes);
+    }
+
+    public function testClosedOrderGetsNoNoteFromADrain(): void
+    {
+        CancelOrderHandler::setDraining(true);
+        $this->order->update_meta_data(ShopStatusManager::TERMINAL_STATUS_META_KEY, 'REJECTED');
+
+        $this->handler->execute(['orderId' => '123', 'wcOrderId' => 123]);
+
+        $this->assertSame([], $this->order->notes);
     }
 
     public function testApplicationContextAloneDoesNotSuppressADelivery(): void

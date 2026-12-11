@@ -41,7 +41,7 @@ class PaymentGateway extends \WC_Payment_Gateway
 {
     public const GATEWAY_ID = 'comfino';
     public const VERSION = '4.5.0';
-    public const BUILD_TS = 1796922696;
+    public const BUILD_TS = 1796989188;
 
     public function __construct()
     {
@@ -250,14 +250,13 @@ class PaymentGateway extends \WC_Payment_Gateway
             return ['result' => 'failure', 'redirect' => ''];
         }
 
+        /* The report and the substitution record are written only once ComfinoPay accepted the application: a checkout
+           that fails (validation, API error) and is submitted again must not leave a note and a count per attempt. */
+        $notPostedReport = null;
+
         if ($sdkEmergency) {
             $resolved['reason'] = LoanSelection::REASON_SDK_UNAVAILABLE;
-
-            LoanSelection::reportNotPosted(
-                LoanSelection::CODE_SDK_UNAVAILABLE,
-                ['comfino_loan_type', 'comfino_loan_term'],
-                $this->isBlocksCheckout()
-            );
+            $notPostedReport = [LoanSelection::CODE_SDK_UNAVAILABLE, ['comfino_loan_type', 'comfino_loan_term']];
         } elseif ($postedSelection === null && !$directRedirect) {
             $missingFields = array_keys(array_filter([
                 'comfino_loan_type' => $loanType === '',
@@ -269,21 +268,14 @@ class PaymentGateway extends \WC_Payment_Gateway
                 $missingFields = ['comfino_loan_type', 'comfino_loan_term'];
             }
 
-            LoanSelection::reportNotPosted(LoanSelection::CODE_DEFAULTED, $missingFields, $this->isBlocksCheckout());
+            $notPostedReport = [LoanSelection::CODE_DEFAULTED, $missingFields];
         }
 
         $loanType = (string) $selection[0];
         $loanTerm = (int) $selection[1];
 
         // Direct redirect mode posts no selection by design: its default product is not a replacement.
-        if ($resolved['reason'] !== null && !($directRedirect && $postedSelection === null)) {
-            LoanSelection::recordSubstitution(
-                $wcOrder,
-                $resolved['requested'],
-                [$loanType, $loanTerm],
-                $resolved['reason']
-            );
-        }
+        $recordSubstitution = $resolved['reason'] !== null && !($directRedirect && $postedSelection === null);
 
         $shopCustomer = OrderManager::getShopCustomerFromOrder($wcOrder);
         $returnUrl = $this->get_return_url($wcOrder);
@@ -358,6 +350,22 @@ class PaymentGateway extends \WC_Payment_Gateway
             }
 
             $wcOrder->add_order_note(__("ComfinoPay create order", 'comfino-payment-gateway'));
+
+            if ($notPostedReport !== null) {
+                LoanSelection::reportNotPosted($notPostedReport[0], $notPostedReport[1], $this->isBlocksCheckout());
+            }
+
+            if ($recordSubstitution) {
+                LoanSelection::recordSubstitution(
+                    $wcOrder,
+                    $resolved['requested'],
+                    [$loanType, $loanTerm],
+                    $resolved['reason']
+                );
+            } else {
+                // An earlier application for this order (order-pay retry) may have been sent with a substitute.
+                LoanSelection::clearSubstitution($wcOrder);
+            }
 
             wc_reduce_stock_levels($wcOrder);
 
@@ -483,8 +491,7 @@ class PaymentGateway extends \WC_Payment_Gateway
         ];
 
         /* "What's new" HTML of the latest release, shown in the config header (all tabs) - but only when a newer
-           version is available (hidden when up to date). Server-sanitized already; passed through wp_kses_post so the
-           view output stays safe per marketplace requirements. */
+           version is available (hidden when up to date). Reduced to text formatting: no links, no images. */
         $githubVersionData = ReleaseCheck::getReleaseData();
         $updateAvailable = (
             is_array($githubVersionData) &&
@@ -493,7 +500,7 @@ class PaymentGateway extends \WC_Payment_Gateway
             version_compare($githubVersionData['github_version'], PaymentGateway::VERSION, '>')
         );
         $viewVariables['release_description'] = $updateAvailable
-            ? wp_kses_post($githubVersionData['description_html'])
+            ? ReleaseCheck::sanitizeDescription((string) $githubVersionData['description_html'])
             : '';
         $viewVariables['update_available_message'] = $updateAvailable
             ? sprintf(

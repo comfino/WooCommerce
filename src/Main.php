@@ -17,11 +17,13 @@ use Comfino\Extended\Api\Dto\Plugin\OperationContext;
 use Comfino\FinancialProduct\ProductTypesListTypeEnum;
 use Comfino\Log\WooCommerceLogHandler;
 use Comfino\Order\AmountCheck;
+use Comfino\Order\LoanSelection;
 use Comfino\Order\OrderManager;
 use Comfino\PluginShared\CacheManager;
 use Comfino\Queue\QueueBootstrap;
 use Comfino\Sdk\SdkAvailability;
 use Comfino\Update\ReleaseCheck;
+use Comfino\Update\ReleaseNotice;
 use Comfino\Update\UpdateNoticeLog;
 use Comfino\View\FrontendManager;
 use Comfino\View\PaywallCartSerializer;
@@ -270,6 +272,13 @@ final class Main
         delete_transient('comfino_plugin_updated');
         delete_transient('comfino_plugin_prev_version');
         delete_transient('comfino_plugin_updated_at');
+
+        // Counters of orders sent without the selected financing offer.
+        LoanSelection::clearOccurrenceState();
+
+        // Notice dismissals stored per user.
+        delete_metadata('user', 0, ReleaseNotice::DISMISSED_META, '', true);
+        delete_metadata('user', 0, 'comfino_debug_notice_dismissed', '', true);
 
         // 3. Notify ComfinoPay API about plugin removal.
         if ($removalNotifier !== null) {

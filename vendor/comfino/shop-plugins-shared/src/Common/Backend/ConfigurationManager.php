@@ -195,6 +195,9 @@ final class ConfigurationManager
             $this->storageAdapter->save($optionsToSave);
 
             $this->modified = array_merge($this->modified, array_combine(array_keys($optionsToSave), array_fill(0, count($optionsToSave), false)));
+
+            $this->configuration = null;
+            $this->loaded = false;
         }
     }
 

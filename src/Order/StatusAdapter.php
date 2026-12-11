@@ -235,6 +235,7 @@ class StatusAdapter implements OrderStatusAdapterInterface, OrderSnapshotProvide
         $sentAmount = is_numeric($storedAmount) ? (int) $storedAmount : null;
         $notification = StatusApplicationContext::forScope()->getNotificationData();
         $notifiedAmount = $notification !== null ? $notification->orderAmount : null;
+        $notifiedCurrency = $notification !== null ? $notification->currency : null;
         $currency = (string) $order->get_currency();
         $total = self::toMinorUnits($order->get_total('edit'));
         $checkSince = AmountCheck::getStartTime();
@@ -245,7 +246,7 @@ class StatusAdapter implements OrderStatusAdapterInterface, OrderSnapshotProvide
             $sentAmount,
             $total,
             $notifiedAmount,
-            $notification !== null ? $notification->currency : null,
+            $notifiedCurrency,
             $currency,
             $checkSince > 0 && $placedAt !== null && $placedAt >= $checkSince,
             $checkSince > 0
@@ -275,12 +276,19 @@ class StatusAdapter implements OrderStatusAdapterInterface, OrderSnapshotProvide
             return false;
         }
 
-        $order->add_order_note(AmountCheck::getOrderNote($sentAmount, $total, $notifiedAmount, $currency));
+        $order->add_order_note(AmountCheck::getOrderNote($sentAmount, $total, $notifiedAmount, $currency, $notifiedCurrency));
         $order->update_meta_data(AmountCheck::MISMATCH_REPORTED_META_KEY, (string) time());
         $order->save();
 
         $this->reportMismatch(
-            AmountCheck::getReportMessage($externalId, $sentAmount, $total, $notifiedAmount, $currency)
+            AmountCheck::getReportMessage(
+                $externalId,
+                $sentAmount,
+                $total,
+                $notifiedAmount,
+                $currency,
+                $notifiedCurrency
+            )
         );
 
         return false;

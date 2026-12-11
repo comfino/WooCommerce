@@ -81,7 +81,7 @@ class AcceptedStatusAmountMismatchTest extends \PHPUnit_Framework_TestCase
         $this->assertContains('Order amount now: 100.00 PLN', $order->notes[0]);
         $this->assertContains('Amount reported by ComfinoPay: not recorded', $order->notes[0]);
         $this->assertSame(
-            [[AmountCheck::REPORT_CODE, 'externalId=501; sent=500; total=10000; orderAmount=none; currency=PLN']],
+            [[AmountCheck::REPORT_CODE, 'externalId=501; sent=500; total=10000; orderAmount=none; currency=PLN; notifiedCurrency=none']],
             $this->reports
         );
 
@@ -126,7 +126,7 @@ class AcceptedStatusAmountMismatchTest extends \PHPUnit_Framework_TestCase
 
         $this->assertSame(0, $order->payment_complete_calls);
         $this->assertSame(
-            'externalId=501; sent=10000; total=10000; orderAmount=9000; currency=PLN',
+            'externalId=501; sent=10000; total=10000; orderAmount=9000; currency=PLN; notifiedCurrency=none',
             $this->reports[0][1]
         );
 
@@ -135,6 +135,12 @@ class AcceptedStatusAmountMismatchTest extends \PHPUnit_Framework_TestCase
         $this->applyStatus('ACCEPTED', new StatusNotificationData(10000, null, null, null, null, 'EUR'), '502');
 
         $this->assertSame(0, $otherOrder->payment_complete_calls);
+        // The amount reported by ComfinoPay is shown in its own currency.
+        $this->assertContains('Amount reported by ComfinoPay: 100.00 EUR', $otherOrder->notes[0]);
+        $this->assertSame(
+            'externalId=502; sent=10000; total=10000; orderAmount=10000; currency=PLN; notifiedCurrency=EUR',
+            $this->reports[1][1]
+        );
     }
 
     public function testOrderWithoutStoredAmountPlacedBeforeTheCheckIsNotChecked(): void
@@ -160,7 +166,7 @@ class AcceptedStatusAmountMismatchTest extends \PHPUnit_Framework_TestCase
         $this->applyStatus('ACCEPTED');
 
         $this->assertSame(0, $order->payment_complete_calls);
-        $this->assertSame('externalId=501; sent=none; total=10000; orderAmount=none; currency=PLN', $this->reports[0][1]);
+        $this->assertSame('externalId=501; sent=none; total=10000; orderAmount=none; currency=PLN; notifiedCurrency=none', $this->reports[0][1]);
     }
 
     public function testCancellationIsNeverBlocked(): void

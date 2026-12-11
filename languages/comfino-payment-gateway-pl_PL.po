@@ -1194,7 +1194,7 @@ msgstr "ComfinoPay: zamówienie nie zostało oznaczone jako opłacone, ponieważ
 #. translators: 1: Financing type code 2: Loan term in months
 #: src/Order/LoanSelection.php
 msgid "%1$s, %2$d months"
-msgstr "%1$s, %2$d mies."
+msgstr "%1$s (%2$d mies.)"
 
 #: src/Order/LoanSelection.php
 msgid "The selected term is not offered for the order amount, so the closest offered term was used."

@@ -344,6 +344,23 @@ namespace {
         }
     }
 
+    if (!function_exists('delete_metadata')) {
+        function delete_metadata($meta_type, $object_id, $meta_key, $meta_value = '', $delete_all = false): bool
+        {
+            if ($meta_type !== 'user') {
+                return false;
+            }
+
+            foreach ($GLOBALS['comfino_test_user_meta'] ?? [] as $userId => $meta) {
+                if (($delete_all || (int) $userId === (int) $object_id) && array_key_exists($meta_key, $meta)) {
+                    unset($GLOBALS['comfino_test_user_meta'][$userId][$meta_key]);
+                }
+            }
+
+            return true;
+        }
+    }
+
     if (!function_exists('update_user_meta')) {
         function update_user_meta($user_id, $meta_key, $meta_value, $prev_value = '')
         {
@@ -1561,6 +1578,18 @@ namespace {
             $result = ($checked === $current) ? 'checked="checked"' : '';
 
             return $echo ? print(esc_html($result)) : $result;
+        }
+    }
+
+    if (!function_exists('wp_kses')) {
+        function wp_kses($data, $allowedHtml): string
+        {
+            // Simplified: keeps the allowed tags (attributes are not filtered), removes the others with their attributes.
+            $allowedTags = implode('', array_map(static function (string $tag): string {
+                return '<' . $tag . '>';
+            }, array_keys((array) $allowedHtml)));
+
+            return array_map('strip_tags', [(string) $data], [$allowedTags])[0];
         }
     }
 

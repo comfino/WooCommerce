@@ -178,6 +178,22 @@ final class ReleaseCheck
     }
 
     /**
+     * The release description from the API reduced to text formatting for the admin screens. Links and images are
+     * removed (link texts stay): the notice links only to the WordPress updates screen and the WordPress.org changelog
+     * (WordPress.org guideline 8), and the admin page loads nothing from other hosts.
+     */
+    public static function sanitizeDescription(string $descriptionHtml): string
+    {
+        $allowedHtml = [];
+
+        foreach (['h3', 'h4', 'h5', 'p', 'ul', 'ol', 'li', 'strong', 'em', 'b', 'i', 'br', 'code', 'pre'] as $tag) {
+            $allowedHtml[$tag] = [];
+        }
+
+        return trim(wp_kses($descriptionHtml, $allowedHtml));
+    }
+
+    /**
      * Data of the last known release (from the transient, or from the option when transients are not kept), or null.
      *
      * @return array<string, mixed>|null

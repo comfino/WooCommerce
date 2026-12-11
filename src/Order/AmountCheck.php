@@ -104,24 +104,31 @@ final class AmountCheck
         ?int $sent,
         int $total,
         ?int $notifiedAmount,
-        string $currency
+        string $currency,
+        ?string $notifiedCurrency = null
     ): string {
         return sprintf(
-            'externalId=%s; sent=%s; total=%d; orderAmount=%s; currency=%s',
+            'externalId=%s; sent=%s; total=%d; orderAmount=%s; currency=%s; notifiedCurrency=%s',
             $externalId,
             $sent !== null ? (string) $sent : 'none',
             $total,
             $notifiedAmount !== null ? (string) $notifiedAmount : 'none',
-            $currency
+            $currency,
+            $notifiedCurrency !== null && $notifiedCurrency !== '' ? $notifiedCurrency : 'none'
         );
     }
 
     /**
      * Private order note for the merchant.
      */
-    public static function getOrderNote(?int $sent, int $total, ?int $notifiedAmount, string $currency): string
-    {
-        $format = static function (?int $minorUnits) use ($currency): string {
+    public static function getOrderNote(
+        ?int $sent,
+        int $total,
+        ?int $notifiedAmount,
+        string $currency,
+        ?string $notifiedCurrency = null
+    ): string {
+        $format = static function (?int $minorUnits, string $amountCurrency): string {
             if ($minorUnits === null) {
                 return __('not recorded', 'comfino-payment-gateway');
             }
@@ -131,7 +138,7 @@ final class AmountCheck
                 $minorUnits < 0 ? '-' : '',
                 intdiv(abs($minorUnits), 100),
                 abs($minorUnits) % 100,
-                $currency
+                $amountCurrency
             );
         };
 
@@ -141,9 +148,10 @@ final class AmountCheck
                 'ComfinoPay: the order was not marked as paid because the amounts differ. Amount sent to ComfinoPay: %1$s. Order amount now: %2$s. Amount reported by ComfinoPay: %3$s. Check the order before shipping it.',
                 'comfino-payment-gateway'
             ),
-            $format($sent),
-            $format($total),
-            $format($notifiedAmount)
+            $format($sent, $currency),
+            $format($total, $currency),
+            // The amount reported by ComfinoPay in its own currency: a currency mismatch must be visible.
+            $format($notifiedAmount, $notifiedCurrency !== null && $notifiedCurrency !== '' ? $notifiedCurrency : $currency)
         );
     }
 }

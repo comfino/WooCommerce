@@ -9,7 +9,7 @@ use Comfino\Api\SensitiveDataRedactor;
 use Comfino\Common\Backend\Clock\ClockInterface;
 use Comfino\Common\Backend\Clock\SystemClock;
 
-final class SqlRetryQueueStorage implements RetryQueueStorageInterface
+final class SqlRetryQueueStorage implements RetryQueueStorageInterface, NotDueCountingStorageInterface
 {
     /**
      * @var \Comfino\Common\Backend\Queue\QueueDatabaseAdapterInterface
@@ -149,6 +149,27 @@ final class SqlRetryQueueStorage implements RetryQueueStorageInterface
         $where = $tenantKey !== null ? ' WHERE ' . $this->tenantCondition($tenantKey) : '';
 
         $rows = $this->dbFetchAll(sprintf('SELECT COUNT(*) AS cnt FROM `%s`%s', $this->db->tableName(), $where));
+
+        return (int) ($rows[0]['cnt'] ?? 0);
+    }
+
+    /**
+     * @param int $now
+     * @param string|null $tenantKey
+     */
+    public function countNotDue($now, $tenantKey = null): int
+    {
+        $conditions = [sprintf('available_at > %d', $now)];
+
+        if ($tenantKey !== null) {
+            $conditions[] = $this->tenantCondition($tenantKey);
+        }
+
+        $rows = $this->dbFetchAll(sprintf(
+            'SELECT COUNT(*) AS cnt FROM `%s` WHERE %s',
+            $this->db->tableName(),
+            implode(' AND ', $conditions)
+        ));
 
         return (int) ($rows[0]['cnt'] ?? 0);
     }

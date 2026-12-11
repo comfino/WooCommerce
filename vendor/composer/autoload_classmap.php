@@ -306,6 +306,7 @@ return array(
     'Comfino\\Common\\Backend\\Queue\\DeadLetterReporterInterface' => $vendorDir . '/comfino/shop-plugins-shared/src/Common/Backend/Queue/DeadLetterReporterInterface.php',
     'Comfino\\Common\\Backend\\Queue\\DrainState' => $vendorDir . '/comfino/shop-plugins-shared/src/Common/Backend/Queue/DrainState.php',
     'Comfino\\Common\\Backend\\Queue\\JitterInterface' => $vendorDir . '/comfino/shop-plugins-shared/src/Common/Backend/Queue/JitterInterface.php',
+    'Comfino\\Common\\Backend\\Queue\\NotDueCountingStorageInterface' => $vendorDir . '/comfino/shop-plugins-shared/src/Common/Backend/Queue/NotDueCountingStorageInterface.php',
     'Comfino\\Common\\Backend\\Queue\\OutboundRequestQueue' => $vendorDir . '/comfino/shop-plugins-shared/src/Common/Backend/Queue/OutboundRequestQueue.php',
     'Comfino\\Common\\Backend\\Queue\\OutboundRequestQueueProcessor' => $vendorDir . '/comfino/shop-plugins-shared/src/Common/Backend/Queue/OutboundRequestQueueProcessor.php',
     'Comfino\\Common\\Backend\\Queue\\QueueDatabaseAdapterInterface' => $vendorDir . '/comfino/shop-plugins-shared/src/Common/Backend/Queue/QueueDatabaseAdapterInterface.php',

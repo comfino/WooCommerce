@@ -251,14 +251,21 @@ final class QueueBootstrap
             $cachePool = null;
         }
 
-        $result = (new OutboundRequestQueueProcessor(
-            self::getOutboundQueue(),
-            null,
-            null,
-            $batchSize !== null ? max(1, min($batchSize, $options['batch_size'])) : $options['batch_size'],
-            $options['cooldown'],
-            $cachePool
-        ))->process();
+        // Queued cancellations sent or given up here get an order note (CancelOrderHandler, DeadLetterReporter).
+        CancelOrderHandler::setDraining(true);
+
+        try {
+            $result = (new OutboundRequestQueueProcessor(
+                self::getOutboundQueue(),
+                null,
+                null,
+                $batchSize !== null ? max(1, min($batchSize, $options['batch_size'])) : $options['batch_size'],
+                $options['cooldown'],
+                $cachePool
+            ))->process();
+        } finally {
+            CancelOrderHandler::setDraining(false);
+        }
 
         ApiHealth::recordDrain($result);
 

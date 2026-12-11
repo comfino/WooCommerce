@@ -23,10 +23,16 @@ if (!defined('ABSPATH')) {
  *
  * Payload: "orderId" (the ID ComfinoPay knows, the order number with COMFINO_USE_ORDER_REFERENCE on) and "wcOrderId"
  * (the WooCommerce order ID, for the terminal status check).
+ *
+ * A cancellation sent by a drain gets an order note: the order says it will be sent again automatically until then. The
+ * inline attempt does not, ShopStatusManager notes its result.
  */
 final class CancelOrderHandler implements RetryableOperationHandlerInterface
 {
     public const OPERATION_TYPE = SharedCancelOrderHandler::OPERATION_TYPE;
+
+    /** @var bool True while QueueBootstrap::drain() sends the queued requests */
+    private static $draining = false;
 
     /** @var callable(): \Comfino\Api\Client */
     private $clientProvider;
@@ -66,5 +72,43 @@ final class CancelOrderHandler implements RetryableOperationHandlerInterface
 
         // A missing "orderId" throws InvalidArgumentException: never retried, recorded by the dead-letter reporter.
         (new SharedCancelOrderHandler(($this->clientProvider)()))->execute($payload);
+
+        if (self::$draining) {
+            self::addOrderNote(
+                $wcOrderId,
+                __('Order cancellation sent to ComfinoPay.', 'comfino-payment-gateway'),
+                $this->orderLoader
+            );
+        }
+    }
+
+    public static function setDraining(bool $draining): void
+    {
+        self::$draining = $draining;
+    }
+
+    public static function isDraining(): bool
+    {
+        return self::$draining;
+    }
+
+    /**
+     * Adds a note to the order of a queued cancellation. Best effort: the request is already sent or given up.
+     */
+    public static function addOrderNote(int $wcOrderId, string $note, ?callable $orderLoader = null): void
+    {
+        if ($wcOrderId <= 0) {
+            return;
+        }
+
+        try {
+            $order = $orderLoader !== null ? $orderLoader($wcOrderId) : wc_get_order($wcOrderId);
+
+            if ($order instanceof \WC_Order) {
+                $order->add_order_note($note);
+            }
+        } catch (\Throwable $e) {
+            DebugLogger::logEvent('[QUEUE]', 'Order note not added.', ['wcOrderId' => $wcOrderId]);
+        }
     }
 }

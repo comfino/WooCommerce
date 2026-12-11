@@ -607,7 +607,9 @@ class Comfino_Payment_Gateway
             /* "What's new" HTML of the available release. Server-sanitized already; passed through wp_kses_post so the
                notice output stays safe per marketplace requirements. */
             if (!empty($versionData['description_html'])) {
-                echo '<div class="comfino-release-description">' . wp_kses_post($versionData['description_html']) . '</div>';
+                echo '<div class="comfino-release-description">' .
+                    wp_kses_post(ReleaseCheck::sanitizeDescription((string) $versionData['description_html'])) .
+                    '</div>';
             }
 
             echo '</div>';

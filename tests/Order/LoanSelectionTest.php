@@ -128,7 +128,7 @@ class LoanSelectionTest extends \PHPUnit_Framework_TestCase
 
         // The shared sendError() drops messages looking like PHP errors ("Error ... in") - the report must not.
         $message = sprintf(
-            'Orders submitted without the selected financing offer: %d since %s (missing in the latest: %s), checkout %s, %s.',
+            'Orders submitted without the selected financing offer: %d since %s (missing or invalid in the latest: %s), checkout %s, %s.',
             1,
             gmdate('Y-m-d\\TH.i.s') . 'Z',
             'comfino_loan_term',
@@ -339,6 +339,35 @@ class LoanSelectionTest extends \PHPUnit_Framework_TestCase
     private function primeProductTypes(array $productTypes): void
     {
         CacheManager::set('product_types.paywall.' . Main::getShopLanguage(), $productTypes);
+    }
+
+    /**
+     * A checkout that fails (validation, API error) and is submitted again must not add a substitution note and a
+     * report count per attempt: both are written once ComfinoPay accepted the application.
+     */
+    public function testSubstitutionAndReportAreRecordedOnlyAfterTheApplicationIsCreated(): void
+    {
+        $method = new \ReflectionMethod(\Comfino\PaymentGateway::class, 'process_payment');
+        $lines = file($method->getFileName());
+        $source = implode('', array_slice($lines, $method->getStartLine() - 1, $method->getEndLine() - $method->getStartLine() + 1));
+
+        $createdAt = strpos($source, 'ApiClient::getInstance()->createOrder($order)');
+
+        $this->assertNotFalse($createdAt);
+        $this->assertGreaterThan($createdAt, strpos($source, 'LoanSelection::recordSubstitution('));
+        $this->assertGreaterThan($createdAt, strpos($source, 'LoanSelection::reportNotPosted('));
+        $this->assertSame(1, substr_count($source, 'LoanSelection::recordSubstitution('));
+        $this->assertSame(1, substr_count($source, 'LoanSelection::reportNotPosted('));
+    }
+
+    public function testClearSubstitutionRemovesAnEarlierRecord(): void
+    {
+        $order = new \WC_Order();
+        $order->update_meta_data(LoanSelection::SUBSTITUTION_META_KEY, ['reason' => LoanSelection::REASON_DEFAULTED]);
+
+        LoanSelection::clearSubstitution($order);
+
+        $this->assertSame('', $order->get_meta(LoanSelection::SUBSTITUTION_META_KEY));
     }
 
     private function getShopCart(): \Comfino\Common\Shop\Cart
