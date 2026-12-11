@@ -1219,8 +1219,8 @@ msgstr "Wybór oferty finansowania nastąpi po przejściu do serwisu ComfinoPay.
 
 #. translators: 1: Financing offer the checkout submitted 2: Financing offer sent to ComfinoPay 3: Reason
 #: src/Order/LoanSelection.php
-msgid "ComfinoPay: the financing offer was changed before the order was sent. Selected: %1$s. Used: %2$s. %3$s"
-msgstr "ComfinoPay: oferta finansowania została zmieniona przed wysłaniem zamówienia. Wybrana: %1$s. Użyta: %2$s. %3$s"
+msgid "ComfinoPay: the offer sent with the order differs from the shopper's selection. Selected: %1$s. Used: %2$s. %3$s"
+msgstr "ComfinoPay: oferta wysłana wraz z zamówieniem różni się od wyboru klienta. Wybrana: %1$s. Użyta: %2$s. %3$s"
 
 #: src/Order/LoanSelection.php
 msgid "none"

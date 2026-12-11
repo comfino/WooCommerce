@@ -355,7 +355,7 @@ final class LoanSelection
         return sprintf(
             /* translators: 1: Financing offer the checkout submitted 2: Financing offer sent to ComfinoPay 3: Reason */
             __(
-                'ComfinoPay: the financing offer was changed before the order was sent. Selected: %1$s. Used: %2$s. %3$s',
+                'ComfinoPay: the offer sent with the order differs from the shopper\'s selection. Selected: %1$s. Used: %2$s. %3$s',
                 'comfino-payment-gateway'
             ),
             $requested !== null ? $formatOffer($requested) : __('none', 'comfino-payment-gateway'),

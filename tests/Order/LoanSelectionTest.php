@@ -237,7 +237,7 @@ class LoanSelectionTest extends \PHPUnit_Framework_TestCase
         );
         $this->assertSame(
             [
-                'ComfinoPay: the financing offer was changed before the order was sent. ' .
+                'ComfinoPay: the offer sent with the order differs from the shopper\'s selection. ' .
                 'Selected: INSTALLMENTS_ZERO_PERCENT, 36 months. Used: INSTALLMENTS_ZERO_PERCENT, 20 months. ' .
                 'The selected term is not offered for the order amount, so the closest offered term was used.',
             ],
@@ -248,7 +248,7 @@ class LoanSelectionTest extends \PHPUnit_Framework_TestCase
     public function testSubstitutionMessageWithoutSelection(): void
     {
         $this->assertSame(
-            'ComfinoPay: the financing offer was changed before the order was sent. Selected: none. ' .
+            'ComfinoPay: the offer sent with the order differs from the shopper\'s selection. Selected: none. ' .
             'Used: PAY_LATER, 1 months. No usable selection arrived with the order, so the default financing offer was used.',
             LoanSelection::getSubstitutionMessage(null, ['PAY_LATER', 1], LoanSelection::REASON_DEFAULTED)
         );
@@ -257,7 +257,7 @@ class LoanSelectionTest extends \PHPUnit_Framework_TestCase
     public function testSubstitutionMessageWhenThePaymentWindowFailed(): void
     {
         $this->assertSame(
-            'ComfinoPay: the financing offer was changed before the order was sent. Selected: none. ' .
+            'ComfinoPay: the offer sent with the order differs from the shopper\'s selection. Selected: none. ' .
             'Used: PAY_LATER, 1 months. The ComfinoPay payment window could not be loaded for the shopper, so the ' .
             'default financing offer was used. The shopper chooses the offer on the ComfinoPay pages.',
             LoanSelection::getSubstitutionMessage(null, ['PAY_LATER', 1], LoanSelection::REASON_SDK_UNAVAILABLE)
