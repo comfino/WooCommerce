@@ -91,6 +91,7 @@ Fixed
  * Plugin files from different releases (an interrupted upload) no longer break the shop pages: an admin notice asks to upload the plugin again.
  * An error on every REST request when another plugin passes an unexpected value to `rest_pre_serve_request`, and an error on pages where the database version cannot be read.
  * Error report codes are no longer cut by ComfinoPay, and the time in error reports is no longer masked.
+ * An uncaught error on requests carrying a numeric server variable name ("strncmp(): Argument #2 must be of type string, int given" in the bundled HTTP request library).
 
 Upgrade notes
  * No CDN, page cache or server rule may cache `/wp-json/comfino/widgetsession`, `/wp-json/comfino/sdkstatus` or `/wp-json/comfino/processqueue` (`/?rest_route=/comfino/...` on shops without pretty permalinks). The plugin sends them with `Cache-Control: no-store`.

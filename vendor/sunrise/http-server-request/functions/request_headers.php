@@ -31,7 +31,7 @@ function request_headers(array $server): array
     }
     $result = [];
     foreach ($server as $key => $value) {
-        if (0 != strncmp('HTTP_', $key, 5)) {
+        if (!is_string($key) || 0 != strncmp('HTTP_', $key, 5)) {
             continue;
         }
         $name = strtr(substr($key, 5), '_', '-');
