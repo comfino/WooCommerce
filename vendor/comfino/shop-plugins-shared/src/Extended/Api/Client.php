@@ -67,12 +67,12 @@ class Client extends \Comfino\Api\Client
     public function notifyPluginRemoval(): bool
     {
         try {
-            $this->sendRequest((new NotifyShopPluginRemoval())->setSerializer($this->serializer));
+            $statusCode = $this->sendRequest((new NotifyShopPluginRemoval())->setSerializer($this->serializer))->getStatusCode();
         } catch (\Throwable $exception) {
             return false;
         }
 
-        return true;
+        return $statusCode >= 200 && $statusCode < 300;
     }
 
     /**
@@ -120,12 +120,13 @@ class Client extends \Comfino\Api\Client
 
     /**
      * @param string $platform
+     * @param array<string, mixed>|null $updateNotice
      * @return GetLatestPluginReleaseResponse|null
      */
-    public function getLatestPluginRelease($platform): ?GetLatestPluginReleaseResponse
+    public function getLatestPluginRelease($platform, $updateNotice = null): ?GetLatestPluginReleaseResponse
     {
         try {
-            $this->request = (new GetLatestPluginReleaseRequest($platform))->setSerializer($this->serializer);
+            $this->request = (new GetLatestPluginReleaseRequest($platform, $updateNotice))->setSerializer($this->serializer);
 
             return new GetLatestPluginReleaseResponse($this->request, $this->sendRequest($this->request), $this->serializer);
         } catch (\Throwable $exception) {

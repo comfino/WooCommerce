@@ -2,14 +2,14 @@
 # This file is distributed under the GPLv3.
 msgid ""
 msgstr ""
-"Project-Id-Version: Comfino Payment Gateway 4.4.0\n"
+"Project-Id-Version: Comfino Payment Gateway 4.5.0\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/comfino-payment-gateway\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"POT-Creation-Date: 2026-10-21T16:52:54+00:00\n"
+"POT-Creation-Date: 2026-12-09T12:00:00+00:00\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "X-Generator: WP-CLI 2.10.0\n"
 "X-Domain: comfino-payment-gateway\n"
@@ -47,6 +47,10 @@ msgstr ""
 msgid "ComfinoPay requires OpenSSL >= 1.1.0 (SHA-3 support) for the V3 paywall."
 msgstr ""
 
+#: comfino-payment-gateway.php:372
+msgid "ComfinoPay plugin files are from different releases – re-upload the plugin ZIP."
+msgstr ""
+
 #: comfino-payment-gateway.php:349
 msgid "The ComfinoPay plugin is network activated, which is not supported. Only the site it was activated from is fully configured; other sites in the network may be missing ComfinoPay settings and database tables. Deactivate it for the network and activate it individually on each site that should offer ComfinoPay payments."
 msgstr ""
@@ -75,11 +79,6 @@ msgstr ""
 
 #: comfino-payment-gateway.php:429
 msgid "Debug log cleared successfully."
-msgstr ""
-
-#. translators: 1: Current version 2: Available version 3: GitHub releases URL
-#: comfino-payment-gateway.php:481
-msgid "<strong>ComfinoPay Payment Gateway:</strong> A new version (%2$s) is available on GitHub. You are currently using version %1$s. Visit <a href=\"%3$s\" target=\"_blank\">GitHub Releases</a> for more information."
 msgstr ""
 
 #: comfino-payment-gateway.php:571
@@ -333,9 +332,8 @@ msgstr ""
 msgid "Installment term limits"
 msgstr ""
 
-#. translators: s%: ComfinoPay API key
-#: src/View/SettingsForm.php:688
-msgid "API key %s is not valid."
+#: src/View/SettingsForm.php
+msgid "API key is not valid."
 msgstr ""
 
 #: src/View/SettingsForm.php:693
@@ -384,7 +382,7 @@ msgid "Payment label product types"
 msgstr ""
 
 #: src/View/SettingsForm.php:738
-msgid "Used only when the custom payment label above is disabled. Select up to two financial product types to show their names in the checkout payment method label."
+msgid "Used only when the custom payment label above is disabled. Select the financial product types whose names are shown in the checkout payment method label."
 msgstr ""
 
 #: src/View/SettingsForm.php:747
@@ -437,6 +435,18 @@ msgstr ""
 
 #: src/View/SettingsForm.php:791
 msgid "When enabled, the ComfinoPay product widget and the paywall in the checkout report their views and shopper interactions (e.g. offer and installment changes) to ComfinoPay. These statistics help optimize the widget and the paywall and thus increase sales. Linking product page visits with the checkout additionally requires the shopper's consent to analytics cookies in your shop."
+msgstr ""
+
+#: src/View/SettingsForm.php
+msgid "Statistics consent for shoppers"
+msgstr ""
+
+#: src/View/SettingsForm.php
+msgid "Let shoppers allow or refuse the statistics themselves"
+msgstr ""
+
+#: src/View/SettingsForm.php
+msgid "Shows a ComfinoPay checkbox next to the widget and the ComfinoPay payment option, with which shoppers allow or refuse the shopper journey statistics themselves. Works only with paywall statistics on. Leave it off when your shop has its own cookie consent banner that passes the decision to ComfinoPay: its answer always takes precedence and hides the checkbox."
 msgstr ""
 
 #: src/View/SettingsForm.php:797
@@ -660,6 +670,7 @@ msgid "Developer settings"
 msgstr ""
 
 #: views/admin/configuration.php:84
+#: views/admin/queue-pause-notice.php:33
 msgid "Plugin diagnostics"
 msgstr ""
 
@@ -828,4 +839,317 @@ msgstr ""
 #. translators: %s: Payment link
 #: views/emails/failed-order.php:20
 msgid "Proceed to payment"
+msgstr ""
+
+#. translators: %s: Last 4 characters of the saved ComfinoPay API key
+#: src/View/ApiKeyField.php
+msgid "Saved key ending in …%s."
+msgstr ""
+
+#: src/View/ApiKeyField.php
+msgid "A key is saved."
+msgstr ""
+
+#: src/View/ApiKeyField.php
+msgid "Leave the field empty to keep it."
+msgstr ""
+
+#: src/View/ApiKeyField.php
+msgid "No key saved."
+msgstr ""
+
+#: src/View/ApiKeyField.php
+msgid "Remove saved key"
+msgstr ""
+
+#: src/PaymentGateway.php
+msgid "API key verified."
+msgstr ""
+
+#: src/Order/AmountCheck.php
+msgid "not recorded"
+msgstr ""
+
+#. translators: 1: Amount sent to ComfinoPay 2: Order amount now 3: Amount reported by ComfinoPay
+#: src/Order/AmountCheck.php
+msgid "ComfinoPay: the order was not marked as paid because the amounts differ. Amount sent to ComfinoPay: %1$s. Order amount now: %2$s. Amount reported by ComfinoPay: %3$s. Check the order before shipping it."
+msgstr ""
+
+#. translators: 1: Financing type code 2: Loan term in months
+#: src/Order/LoanSelection.php
+msgid "%1$s, %2$d months"
+msgstr ""
+
+#: src/Order/LoanSelection.php
+msgid "The selected term is not offered for the order amount, so the closest offered term was used."
+msgstr ""
+
+#: src/Order/LoanSelection.php
+msgid "The selected financing type is not offered for the order amount, so another offer was used."
+msgstr ""
+
+#: src/Order/LoanSelection.php
+msgid "No usable selection arrived with the order, so the default financing offer was used."
+msgstr ""
+
+#: src/Order/LoanSelection.php
+msgid "The ComfinoPay payment window could not be loaded for the shopper, so the default financing offer was used. The shopper chooses the offer on the ComfinoPay pages."
+msgstr ""
+
+#: src/View/Block/PaymentGateway.php
+#: views/front/payment.php
+msgid "The financing offer will be chosen after you go to the ComfinoPay website."
+msgstr ""
+
+#. translators: 1: Financing offer the checkout submitted 2: Financing offer sent to ComfinoPay 3: Reason
+#: src/Order/LoanSelection.php
+msgid "ComfinoPay: the offer sent with the order differs from the shopper's selection. Selected: %1$s. Used: %2$s. %3$s"
+msgstr ""
+
+#: src/Order/LoanSelection.php
+msgid "none"
+msgstr ""
+
+#: src/Order/ShopStatusManager.php:188
+msgid "Order cancellation will be sent to ComfinoPay again automatically."
+msgstr ""
+
+#: src/Queue/QueueBootstrap.php:87
+msgid "Every 5 minutes (ComfinoPay request queue)"
+msgstr ""
+
+#: views/admin/queue-pause-notice.php:16
+msgid "ComfinoPay: order cancellations on hold"
+msgstr ""
+
+#: views/admin/queue-pause-notice.php:22
+msgid "ComfinoPay rejected the API key. Check the API key in the payment settings."
+msgstr ""
+
+#: views/admin/queue-pause-notice.php:27
+msgid "ComfinoPay could not be reached. The cancellations will be sent again automatically."
+msgstr ""
+
+#: views/admin/_configure/diagnostics-state.php:39
+msgid "Connection and request queue"
+msgstr ""
+
+#: views/admin/_configure/diagnostics-state.php:43
+msgid "The connection and queue state cannot be read."
+msgstr ""
+
+#: views/admin/_configure/diagnostics-state.php:50
+msgid "ComfinoPay did not answer several times in a row. The ComfinoPay payment option is hidden from the checkout for a few minutes and comes back on its own."
+msgstr ""
+
+#: views/admin/_configure/diagnostics-state.php:58
+msgid "Order cancellations are on hold: ComfinoPay rejected the API key. Check the API key in the payment settings."
+msgstr ""
+
+#: views/admin/_configure/diagnostics-state.php:65
+msgid "Order cancellations are on hold: ComfinoPay could not be reached. The cancellations will be sent again automatically."
+msgstr ""
+
+#: views/admin/_configure/diagnostics-state.php:74
+msgid "Last successful connection to ComfinoPay"
+msgstr ""
+
+#: views/admin/_configure/diagnostics-state.php:81
+msgid "Failed connections in a row"
+msgstr ""
+
+#. translators: %s: date and time of the last failed connection (UTC)
+#: views/admin/_configure/diagnostics-state.php:87
+#, php-format
+msgid "last: %s UTC"
+msgstr ""
+
+#: views/admin/_configure/diagnostics-state.php:94
+msgid "Retries of order cancellations and error reports"
+msgstr ""
+
+#: views/admin/_configure/diagnostics-state.php:101
+msgid "enabled"
+msgstr ""
+
+#: views/admin/_configure/diagnostics-state.php:102
+msgid "disabled"
+msgstr ""
+
+#: views/admin/_configure/diagnostics-state.php:107
+msgid "Order cancellations waiting to be sent"
+msgstr ""
+
+#: views/admin/_configure/diagnostics-state.php:114
+msgid "unknown (the queue table cannot be read; use Plugin reset)"
+msgstr ""
+
+#: views/admin/_configure/diagnostics-state.php:123
+msgid "Error reports waiting to be sent"
+msgstr ""
+
+#: views/admin/_configure/diagnostics-state.php:130
+msgid "Next scheduled sending"
+msgstr ""
+
+#: views/admin/_configure/diagnostics-state.php:134
+msgid "Last sending of waiting requests"
+msgstr ""
+
+#. translators: 1: date and time (UTC) 2-6: numbers of requests
+#: views/admin/_configure/diagnostics-state.php:143
+#, php-format
+msgid "%1$s UTC: sent %2$d, to retry %3$d, not due yet %4$d, given up %5$d, still waiting %6$d"
+msgstr ""
+
+#: views/admin/_configure/diagnostics-state.php:164
+msgid "Waiting requests are sent automatically by a scheduled task every few minutes, after the next status update from ComfinoPay, or on a signed call to:"
+msgstr ""
+
+#: views/admin/_configure/diagnostics-state.php:176
+msgid "Plugin files"
+msgstr ""
+
+#. translators: %s: plugin release
+#: views/admin/_configure/diagnostics-state.php:182
+#, php-format
+msgid "All plugin files come from release %s."
+msgstr ""
+
+#. translators: 1: release of one group of plugin files 2: release of the other group
+#: views/admin/_configure/diagnostics-state.php:188
+#, php-format
+msgid "Plugin files from different releases detected (%1$s and %2$s). Upload the plugin package again."
+msgstr ""
+
+#: views/admin/_configure/diagnostics-state.php:200
+msgid "New release check"
+msgstr ""
+
+#: views/admin/_configure/diagnostics-state.php:206
+msgid "Disabled on this site (COMFINO_DISABLE_RELEASE_CHECK constant or comfino_release_check_enabled filter)."
+msgstr ""
+
+#: views/admin/_configure/diagnostics-state.php:214
+msgid "Last check"
+msgstr ""
+
+#: views/admin/_configure/diagnostics-state.php:218
+msgid "Last successful check"
+msgstr ""
+
+#: views/admin/_configure/diagnostics-state.php:224
+msgid "Next check"
+msgstr ""
+
+#: views/admin/_configure/diagnostics-state.php:228
+msgid "scheduled"
+msgstr ""
+
+#: views/admin/_configure/diagnostics-state.php:233
+msgid "Failed checks in a row"
+msgstr ""
+
+#: views/admin/_configure/diagnostics-state.php:237
+msgid "Transients kept between requests"
+msgstr ""
+
+#: views/admin/_configure/diagnostics-state.php:244
+msgid "not checked yet"
+msgstr ""
+
+#: views/admin/_configure/diagnostics-state.php:246
+msgid "yes"
+msgstr ""
+
+#: views/admin/_configure/diagnostics-state.php:248
+msgid "no (the check relies on its own option)"
+msgstr ""
+
+#: views/admin/_configure/diagnostics-state.php:260
+msgid "Rejected signed requests"
+msgstr ""
+
+#: views/admin/_configure/diagnostics-state.php:266
+msgid "No request with an invalid or missing signature was received."
+msgstr ""
+
+#. translators: 1: number of requests 2: date and time of the last one (UTC) 3: endpoint name
+#: views/admin/_configure/diagnostics-state.php:274
+#, php-format
+msgid "%1$d requests with an invalid or missing signature were rejected, the last one at %2$s on the \"%3$s\" endpoint."
+msgstr ""
+
+#: views/admin/_configure/diagnostics-state.php:291
+msgid "A few rejections can follow an API key change. Many of them may mean that someone is sending forged requests to the shop."
+msgstr ""
+
+#: views/admin/_configure/diagnostics-state.php:300
+msgid "Orders submitted without the selected financing offer"
+msgstr ""
+
+#: views/admin/_configure/diagnostics-state.php:307
+msgid "None in the last 30 days."
+msgstr ""
+
+#: views/admin/_configure/diagnostics-state.php:314
+msgid "Payment window not loaded"
+msgstr ""
+
+#: views/admin/_configure/diagnostics-state.php:315
+msgid "Selection not received from the checkout"
+msgstr ""
+
+#. translators: 1: number of orders 2: date and time (UTC)
+#: views/admin/_configure/diagnostics-state.php:319
+#, php-format
+msgid "%1$d since %2$s"
+msgstr ""
+
+#: views/admin/_configure/diagnostics-state.php:327
+msgid "These orders were sent with the default financing offer. The count starts again after each daily report to ComfinoPay."
+msgstr ""
+
+#: views/admin/_configure/diagnostics-state.php:335
+msgid "Remote configuration changes"
+msgstr ""
+
+#: views/admin/_configure/diagnostics-state.php:339
+msgid "No remote configuration changes recorded."
+msgstr ""
+
+#: views/admin/_configure/diagnostics-state.php:341
+msgid "Settings changed by ComfinoPay through signed requests, newest first (last 50 changes)."
+msgstr ""
+
+#: views/admin/_configure/diagnostics-state.php:348
+msgid "Time (UTC)"
+msgstr ""
+
+#: views/admin/_configure/diagnostics-state.php:349
+msgid "Option"
+msgstr ""
+
+#: views/admin/_configure/diagnostics-state.php:350
+msgid "Old value"
+msgstr ""
+
+#: views/admin/_configure/diagnostics-state.php:351
+msgid "New value"
+msgstr ""
+
+#. translators: 1: Current version 2: Available version 3: WordPress.org changelog URL
+#: comfino-payment-gateway.php
+#, php-format
+msgid "<strong>ComfinoPay Payment Gateway:</strong> A new version (%2$s) is available. You are currently using version %1$s. See the <a href=\"%3$s\" class=\"comfino-release-notes-link\" target=\"_blank\">changelog on WordPress.org</a>."
+msgstr ""
+
+#. translators: %s: URL of the WordPress updates screen
+#: comfino-payment-gateway.php
+#, php-format
+msgid "Update the plugin on the <a href=\"%s\">WordPress updates</a> screen."
+msgstr ""
+
+#: comfino-payment-gateway.php
+msgid "Ask the site administrator to update the plugin."
 msgstr ""

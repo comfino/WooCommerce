@@ -17,7 +17,7 @@ final class QueuedRequest
      */
     public $operationType;
     /**
-     * @var array<string,
+     * @var array<string, scalar>
      */
     public $payload;
     /**
@@ -43,6 +43,7 @@ final class QueuedRequest
     /**
      * @param int|string|null $id
      * @param string $operationType
+     * @param array<string, scalar> $payload
      * @param int $attempts
      * @param int $createdAt
      * @param string|null $lastError
@@ -74,6 +75,7 @@ final class QueuedRequest
 
     /**
      * @param string $operationType
+     * @param array<string, scalar> $payload
      * @param int $createdAt
      * @param string|null $tenantKey
      */
@@ -150,7 +152,7 @@ final class QueuedRequest
     }
 
     /**
-     * @return array{
+     * @return array{id: int|string|null, operationType: string, payload: array<string, scalar>, attempts: int, createdAt: int, lastError: string|null, tenantKey: string|null, availableAt: int}
      */
     public function toArray(): array
     {
@@ -166,6 +168,9 @@ final class QueuedRequest
         ];
     }
 
+    /**
+     * @param array<string, mixed> $data
+     */
     public static function fromArray(array $data): self
     {
         return new self(

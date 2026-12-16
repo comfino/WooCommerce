@@ -8,8 +8,8 @@ use ComfinoExternal\League\Flysystem\Plugin\PluggableTrait;
 use ComfinoExternal\League\Flysystem\Util\ContentListingFormatter;
 /**
      * @method array getWithMetadata(string $path, array $metadata)
-     * @method bool forceCopy(string $path, string $newpath)
-     * @method bool forceRename(string $path, string $newpath)
+     * @method bool  forceCopy(string $path, string $newpath)
+     * @method bool  forceRename(string $path, string $newpath)
      * @method array listFiles(string $path = '', boolean $recursive = false)
      * @method array listPaths(string $path = '', boolean $recursive = false)
      * @method array listWith(array $keys = [], $directory = '', $recursive = false)

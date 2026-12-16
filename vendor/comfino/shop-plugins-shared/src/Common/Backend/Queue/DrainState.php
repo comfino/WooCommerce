@@ -26,8 +26,19 @@ final class DrainState
      */
     public $notDue = 0;
 
+    /**
+     * @var list<string|null>
+     */
     public $pausedTenants = [];
 
+    /**
+     * @var array<string, string>
+     */
+    public $pauseReasons = [];
+
+    /**
+     * @var array<string, int>
+     */
     private $failureStreaks = [];
 
     /**
@@ -51,11 +62,14 @@ final class DrainState
 
     /**
      * @param string|null $tenantKey
+     * @param string $reason
      */
-    public function pauseTenant(?string $tenantKey): void
+    public function pauseTenant(?string $tenantKey, string $reason = ''): void
     {
         if (!in_array($tenantKey, $this->pausedTenants, true)) {
             $this->pausedTenants[] = $tenantKey;
+            
+            $this->pauseReasons[$tenantKey ?? ''] = $reason;
         }
     }
 

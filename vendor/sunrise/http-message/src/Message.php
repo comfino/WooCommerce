@@ -31,7 +31,7 @@ class Message implements MessageInterface
      */
     protected $protocolVersion = '1.1';
     /**
-     * @var array<string,
+     * @var array<string, string[]>
      */
     protected $headers = [];
     /**
@@ -39,6 +39,7 @@ class Message implements MessageInterface
      */
     protected $body = null;
     /**
+     * @param array<string, string|string[]>|null $headers
      * @param StreamInterface|null $body
      * @param string|null $protocolVersion
      */

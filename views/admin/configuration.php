@@ -36,6 +36,13 @@
  * @var array $comfino_logo_allowed_html Allowed HTML tags for logo
  * @var string $cache_root_path Cache root directory path (diagnostics tab)
  * @var string $cache_path Cache directory path (diagnostics tab)
+ * @var array $release_check New release check state, ReleaseCheck::getDiagnostics() (diagnostics tab)
+ * @var array|null $queue_diagnostics Connection and request queue state, QueueDiagnostics::collect() (diagnostics tab)
+ * @var string $queue_drain_url URL of the signed processqueue endpoint (diagnostics tab)
+ * @var array $release_files Releases of the plugin files: consistent, release_version, gateway_version (diagnostics tab)
+ * @var array $config_audit_entries Remote configuration changes, newest first (diagnostics tab)
+ * @var array|null $signature_failures Rejected signed requests, SignatureFailureCounter::getState() (diagnostics tab)
+ * @var array $loan_selection_defaults Orders submitted without the selected financing offer (diagnostics tab)
  */
 
 use Comfino\Common\Backend\FileUtils;
@@ -112,15 +119,15 @@ function comfino_prepare_tab_url(string $subsection): string
                         <?php elseif ($github_version !== null): ?>
                             <b style="<?php echo version_compare($github_version, $plugin_version, '>') ? 'color: orange;' : 'color: green;'; ?>"><?php echo esc_html($github_version) ?></b>
                             <?php if (version_compare($github_version, $plugin_version, '>')): ?>
-                                (<a href="<?php echo esc_url($release_notes_url ?? 'https://github.com/comfino/woocommerce/releases') ?>" target="_blank">Download from GitHub</a>)
+                                (<a href="<?php echo esc_url(self_admin_url('update-core.php')) ?>">WordPress updates</a>, <a href="<?php echo esc_url($release_notes_url) ?>" target="_blank">changelog</a>)
                             <?php else: ?>
                                 (up to date)
                             <?php endif; ?>
                             <?php if ($github_version_checked_at): ?>
-                                <small style="color: #666;"><?php esc_html(sprintf('Last checked: %s UTC', gmdate('Y-m-d H:i:s', $github_version_checked_at))); ?></small>
+                                <small style="color: #666;"><?php echo esc_html(sprintf('Last checked: %s UTC', gmdate('Y-m-d H:i:s', $github_version_checked_at))); ?></small>
                             <?php endif; ?>
                         <?php else: ?>
-                            <span style="color: #888;">'Checking...</span>
+                            <span style="color: #888;">Checking...</span>
                         <?php endif; ?>
                     </p>
                     <p>
@@ -179,6 +186,9 @@ function comfino_prepare_tab_url(string $subsection): string
                 </td>
             </tr>
             <?php
+            // Connection, request queue, plugin files, release check, rejected signatures, audit trail.
+            include __DIR__ . '/_configure/diagnostics-state.php';
+
             // Plugin reset section
             include __DIR__ . '/_configure/module-reset.php';
 

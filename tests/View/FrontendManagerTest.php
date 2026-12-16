@@ -3,6 +3,8 @@
 namespace Comfino\Tests\View;
 
 use Comfino\Common\Backend\ConfigurationManager;
+use Comfino\Common\Frontend\ProductWidgetScriptHelper;
+use Comfino\Api\ApiService;
 use Comfino\Configuration\ConfigManager;
 use Comfino\View\FrontendManager;
 use Comfino\Main;
@@ -26,19 +28,24 @@ class FrontendManagerTest extends \PHPUnit_Framework_TestCase
         // Mock functions are handled in bootstrap.php
     }
 
-    public function testWidgetLoaderFetchesSessionValuesBeforeLoadingWidgetScript(): void
+    /**
+     * The widget script fetches the session overlay itself (SDK `sessionUrl`): the plugin's own loader is gone and the
+     * CDN widget script is enqueued directly.
+     */
+    public function testWidgetScriptIsLoadedFromCdnWithoutLocalLoader(): void
     {
-        $dir = dirname(__DIR__, 2) . '/resources/js/front/';
+        $root = dirname(__DIR__, 2);
+        $main = file_get_contents($root . '/src/Main.php');
 
-        foreach (['widget-loader.js', 'widget-loader.min.js'] as $file) {
-            $script = file_get_contents($dir . $file);
-
-            $this->assertContains('comfino-widget-config', $script, $file);
-            $this->assertContains('data-session-url', $script, $file);
-            $this->assertContains('data-widget-script-url', $script, $file);
-            $this->assertContains('"trackId","loggingToken"', str_replace("'", '"', str_replace(', ', ',', $script)), $file);
-            $this->assertLessThan(strrpos($script, 'then(' . ($file === 'widget-loader.js' ? 'loadWidget' : 'o')), strpos($script, 'fetch('), $file);
-        }
+        $this->assertFileNotExists($root . '/resources/js/front/widget-loader.js');
+        $this->assertFileNotExists($root . '/resources/js/front/widget-loader.min.js');
+        // The local emergency script (EM6) is its only dependency: it reports a widget script that cannot be loaded.
+        $this->assertRegExp(
+            "/wp_enqueue_script\\(\\s*'comfino-product-widget',\\s*ConfigManager::getProductWidgetScriptUrl\\(\\),\\s*" .
+            "\\['comfino-emergency'\\],\\s*null,\\s*true\\s*\\);/",
+            $main
+        );
+        $this->assertNotContains('widget-loader', $main);
     }
 
     public function testWidgetLoaderIsNotEmbeddedInline(): void
@@ -437,7 +444,7 @@ class FrontendManagerTest extends \PHPUnit_Framework_TestCase
 
             $this->assertArrayHasKey('trackingConsent', $config);
             $this->assertSame($trackingConsent, $config['trackingConsent']);
-            // Per-visitor values are merged in by the loader: the config may be served from a full-page cache.
+            // Per-visitor values come from the session overlay: the config may be served from a full-page cache.
             $this->assertArrayNotHasKey('trackId', $config);
             $this->assertArrayNotHasKey('loggingToken', $config);
 
@@ -445,11 +452,62 @@ class FrontendManagerTest extends \PHPUnit_Framework_TestCase
         }
     }
 
+    public function testWidgetConfigElementCarriesSessionUrl(): void
+    {
+        ApiService::registerEndpoints();
+
+        $config = $this->decodeWidgetConfigElement(FrontendManager::renderWidgetConfigElement(null));
+
+        $this->assertSame('https://comfino-wc-store.test/wp-json/comfino/widgetsession', $config['sessionUrl']);
+        // Passed through buildConfig(), so the shared key allowlist must keep it.
+        $this->assertContains('sessionUrl', ProductWidgetScriptHelper::WIDGET_CONFIG_KEYS);
+    }
+
+    public function testWidgetConfigElementCarriesConsentControl(): void
+    {
+        $switches = [[true, true, true], [false, true, false], [true, false, false], [false, false, false]];
+
+        foreach ($switches as [$trackingConsent, $consentControl, $expected]) {
+            ConfigManager::getInstance()->setConfigurationValue('COMFINO_PAYWALL_TRACKING_CONSENT', $trackingConsent);
+            ConfigManager::getInstance()->setConfigurationValue('COMFINO_TRACKING_CONSENT_CONTROL', $consentControl);
+
+            $config = $this->decodeWidgetConfigElement(FrontendManager::renderWidgetConfigElement(null));
+
+            $this->assertArrayHasKey('consentControl', $config);
+            $this->assertSame($expected, $config['consentControl']);
+
+            $this->resetConfigManager();
+        }
+    }
+
+    /**
+     * Cart values and flag attributes are visitor-specific or time-bound: only the uncached session endpoint has them.
+     */
+    public function testWidgetConfigCarriesNoCartOrFlagValues(): void
+    {
+        $root = dirname(__DIR__, 2);
+        $frontendManager = file_get_contents($root . '/src/View/FrontendManager.php');
+
+        $sessionOnlyNames = [
+            'cartTotal', 'cartItems', 'flagAttributes', 'getWidgetCartSessionValues', 'getWidgetFlagSessionValues',
+        ];
+
+        foreach ($sessionOnlyNames as $name) {
+            $this->assertNotContains($name, $frontendManager, $name);
+        }
+
+        $config = $this->decodeWidgetConfigElement(FrontendManager::renderWidgetConfigElement(null));
+
+        foreach (['cartTotal', 'cartItemsCount', 'cartItems', 'flagAttributes', 'trackId', 'loggingToken'] as $key) {
+            $this->assertArrayNotHasKey($key, $config, $key);
+        }
+    }
+
     private function decodeWidgetConfigElement(string $element): array
     {
-        $this->assertRegExp('#^<script type="application/json" id="comfino-widget-config"[^>]*>(.*)</script>$#s', $element);
-        $this->assertContains('data-widget-script-url="', $element);
-        $this->assertContains('data-session-url="', $element);
+        $this->assertRegExp('#^<script type="application/json" id="comfino-widget-config">(.*)</script>$#s', $element);
+        $this->assertNotContains('data-widget-script-url="', $element);
+        $this->assertNotContains('data-session-url="', $element);
 
         return json_decode(preg_replace('#^<script[^>]*>(.*)</script>$#s', '$1', $element), true);
     }

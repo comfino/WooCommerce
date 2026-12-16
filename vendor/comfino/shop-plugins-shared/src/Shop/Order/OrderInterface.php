@@ -21,18 +21,39 @@ interface OrderInterface
      */
     public function getReturnUrl(): string;
 
+    /**
+     * @return LoanParametersInterface
+     */
     public function getLoanParameters(): LoanParametersInterface;
 
+    /**
+     * @return CartInterface
+     */
     public function getCart(): CartInterface;
 
+    /**
+     * @return CustomerInterface
+     */
     public function getCustomer(): CustomerInterface;
 
+    /**
+     * @return SellerInterface|null
+     */
     public function getSeller(): ?SellerInterface;
 
+    /**
+     * @return string|null
+     */
     public function getAccountNumber(): ?string;
 
+    /**
+     * @return string|null
+     */
     public function getTransferTitle(): ?string;
 
+    /**
+     * @return \Comfino\Api\Dto\Payment\AllowedProductConfig[]|null
+     */
     public function getAllowedProductsConfig(): ?array;
 
     /**

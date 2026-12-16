@@ -7,6 +7,7 @@ namespace Comfino\Common\Backend\Queue;
 interface TenantAwareRetryableOperationHandlerInterface extends RetryableOperationHandlerInterface
 {
     /**
+     * @param array<string, scalar> $payload
      * @param string|null $tenantKey
      * @throws \Throwable
      */

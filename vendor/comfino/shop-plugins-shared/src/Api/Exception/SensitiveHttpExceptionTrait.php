@@ -19,7 +19,7 @@ trait SensitiveHttpExceptionTrait
     }
 
     /**
-     * @return array<string,
+     * @return array<string, mixed>
      */
     public function __debugInfo(): array
     {

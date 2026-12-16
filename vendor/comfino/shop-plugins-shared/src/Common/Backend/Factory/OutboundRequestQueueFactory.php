@@ -18,6 +18,7 @@ use ComfinoExternal\Psr\Log\LoggerInterface;
 final class OutboundRequestQueueFactory
 {
     /**
+     * @param array<string, RetryableOperationHandlerInterface> $handlers
      * @param int $maxAttempts
      * @param int $baseRetryDelaySeconds
      * @param int $maxRetryDelaySeconds

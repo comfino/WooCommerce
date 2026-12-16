@@ -165,6 +165,9 @@ class RedundantCancelGuardTest extends \PHPUnit_Framework_TestCase
 
     public function testFailedShopCancellationGetsDistinctNote(): void
     {
+        // Direct cancellation (request queue off); the queued outcomes are covered by QueueSubmitOutcomeTest.
+        ConfigManager::getInstance()->setConfigurationValue('COMFINO_RETRY_QUEUE_ENABLED', false);
+
         $this->apiClient->cancelOrderException = new \RuntimeException('Connection refused');
 
         $order = new \WC_Order();

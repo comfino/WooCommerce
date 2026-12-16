@@ -19,14 +19,25 @@ use ComfinoExternal\Psr\Http\Message\ResponseInterface;
 
 abstract class Response
 {
+    /**
+     * @var Request
+     */
     protected $request;
-    
+    /**
+     * @var ResponseInterface|null
+     */
     protected $response;
-    
+    /**
+     * @var SerializerInterface
+     */
     protected $serializer;
-    
+    /**
+     * @var \Throwable|null
+     */
     protected $exception;
-    
+    /**
+     * @var string[]
+     */
     protected $headers = [];
 
     /**

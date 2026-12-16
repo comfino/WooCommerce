@@ -48,6 +48,9 @@ class ArrayCachePool extends AbstractCachePool implements HierarchicalPoolInterf
     protected function getItemWithoutGenerateCacheKey($key)
     {
         if (isset($this->deferred[$key])) {
+            /**
+     * @type CacheItem $item
+     */
             $item = clone $this->deferred[$key];
             $item->moveTagsToPrevious();
             return $item;

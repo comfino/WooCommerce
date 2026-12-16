@@ -16,6 +16,7 @@ use Comfino\ErrorLogger;
 use Comfino\Extended\Api\Dto\Plugin\OperationContext;
 use Comfino\FinancialProduct\ProductTypesListTypeEnum;
 use Comfino\Main;
+use Comfino\PaymentGateway;
 use Comfino\PluginShared\CacheManager;
 use Comfino\Telemetry\ShopEnvironmentReporter;
 
@@ -48,6 +49,9 @@ final class SettingsForm
     {
         $errorMessages = [];
         $widgetKeyError = false;
+        $apiKeyFields = [];
+        $newKeyEntered = false;
+        $apiKeyVerified = false;
         $widgetKey = ConfigManager::getConfigurationValue('COMFINO_WIDGET_KEY', '');
 
         /* translators: s%: Validated form field name */
@@ -59,19 +63,28 @@ final class SettingsForm
             case 'payment_settings':
             case 'developer_settings':
                 if ($activeTab === 'payment_settings') {
+                    // An empty field keeps the stored key; the production key is required and can only be replaced.
+                    $apiKeyFields['COMFINO_API_KEY'] = ApiKeyField::resolve(
+                        (string) ($configurationOptionsToSave['COMFINO_API_KEY'] ?? ''),
+                        (string) ConfigManager::getConfigurationValue('COMFINO_API_KEY'),
+                        false,
+                        true
+                    );
+
                     $sandboxMode = ConfigManager::isSandboxMode();
                     $apiKey = $sandboxMode
                         ? ConfigManager::getConfigurationValue('COMFINO_SANDBOX_API_KEY')
-                        : $configurationOptionsToSave['COMFINO_API_KEY'];
+                        : $apiKeyFields['COMFINO_API_KEY']['value'];
+                    $newKeyEntered = !$sandboxMode &&
+                        $apiKeyFields['COMFINO_API_KEY']['action'] === ApiKeyField::ACTION_SET;
 
-                    if (empty($configurationOptionsToSave['COMFINO_API_KEY'])) {
+                    if (!$apiKeyFields['COMFINO_API_KEY']['valid']) {
                         $errorMessages[] = sprintf($errorEmptyMsg, __('Production environment API key', 'comfino-payment-gateway'));
                     }
                     if (is_array($configurationOptionsToSave['COMFINO_CHECKOUT_PRODUCT_TYPES'] ?? null)) {
-                        $configurationOptionsToSave['COMFINO_CHECKOUT_PRODUCT_TYPES'] = array_slice(
-                            array_values(array_filter($configurationOptionsToSave['COMFINO_CHECKOUT_PRODUCT_TYPES'])),
-                            0,
-                            2
+                        // No upper bound: the checkout label shows the names of every selected type.
+                        $configurationOptionsToSave['COMFINO_CHECKOUT_PRODUCT_TYPES'] = array_values(
+                            array_filter($configurationOptionsToSave['COMFINO_CHECKOUT_PRODUCT_TYPES'])
                         );
                     }
                     if (empty($configurationOptionsToSave['COMFINO_MINIMAL_CART_AMOUNT'])) {
@@ -137,10 +150,20 @@ final class SettingsForm
                         }
                     }
                 } else {
+                    // An empty field keeps the stored test key; only its "Remove saved key" checkbox removes it.
+                    $apiKeyFields['COMFINO_SANDBOX_API_KEY'] = ApiKeyField::resolve(
+                        (string) ($configurationOptionsToSave['COMFINO_SANDBOX_API_KEY'] ?? ''),
+                        (string) ConfigManager::getConfigurationValue('COMFINO_SANDBOX_API_KEY'),
+                        !empty($postData[ApiKeyField::getRemoveFieldName('sandbox_key')]),
+                        false
+                    );
+
                     $sandboxMode = (bool) $configurationOptionsToSave['COMFINO_IS_SANDBOX'];
                     $apiKey = $sandboxMode
-                        ? $configurationOptionsToSave['COMFINO_SANDBOX_API_KEY']
+                        ? $apiKeyFields['COMFINO_SANDBOX_API_KEY']['value']
                         : ConfigManager::getConfigurationValue('COMFINO_API_KEY');
+                    $newKeyEntered = $sandboxMode &&
+                        $apiKeyFields['COMFINO_SANDBOX_API_KEY']['action'] === ApiKeyField::ACTION_SET;
 
                     if (isset($configurationOptionsToSave['COMFINO_DEV_ENV_VARS'])) {
                         ConfigManager::updateConfigurationValue(
@@ -160,13 +183,15 @@ final class SettingsForm
                         // Check if passed API key is valid.
                         $apiClient->isShopAccountActive($cacheInvalidateUrl, $configurationUrl);
 
+                        $apiKeyVerified = $newKeyEntered;
+
                         try {
                             // If API key is valid fetch widget key from API endpoint.
                             $widgetKey = $apiClient->getWidgetKey();
                         } catch (\Throwable $e) {
                             ApiClient::processApiError(
                                 ($activeTab === 'payment_settings' ? 'Payment' : 'Developer') .
-                                ' settings error on page "' . Main::getCurrentUrl() . '" (ComfinoPay API)',
+                                ' settings error on page "' . Main::getCurrentPath() . '" (ComfinoPay API)',
                                 $e,
                                 OperationContext::Configuration
                             );
@@ -181,8 +206,8 @@ final class SettingsForm
                     } catch (AuthorizationError|AccessDenied $e) {
                         $errorMessages[] = self::getApiKeyCheckErrorMessage(
                             $e,
-                            $apiKey,
-                            ($activeTab === 'payment_settings' ? 'Payment' : 'Developer') . ' settings error on page "' . Main::getCurrentUrl() . '" (ComfinoPay API)'
+                            ($activeTab === 'payment_settings' ? 'Payment' : 'Developer') .
+                            ' settings error on page "' . Main::getCurrentPath() . '" (ComfinoPay API)'
                         );
 
                         if (!empty(getenv('COMFINO_DEV'))) {
@@ -191,7 +216,7 @@ final class SettingsForm
                     } catch (\Throwable $e) {
                         ApiClient::processApiError(
                             ($activeTab === 'payment_settings' ? 'Payment' : 'Developer') .
-                            ' settings error on page "' . Main::getCurrentUrl() . '" (ComfinoPay API)',
+                            ' settings error on page "' . Main::getCurrentPath() . '" (ComfinoPay API)',
                             $e,
                             OperationContext::Configuration
                         );
@@ -205,6 +230,16 @@ final class SettingsForm
                 }
 
                 $configurationOptionsToSave['COMFINO_WIDGET_KEY'] = $widgetKey;
+
+                // A kept key is not written at all; a new or removed key is written as resolved.
+                foreach ($apiKeyFields as $optionName => $apiKeyField) {
+                    if ($apiKeyField['action'] === ApiKeyField::ACTION_KEEP) {
+                        unset($configurationOptionsToSave[$optionName]);
+                    } else {
+                        $configurationOptionsToSave[$optionName] = $apiKeyField['value'];
+                    }
+                }
+
                 break;
 
             case 'sale_settings':
@@ -350,7 +385,7 @@ final class SettingsForm
                             $widgetKey = ApiClient::getInstance()->getWidgetKey();
                         } catch (\Throwable $e) {
                             ApiClient::processApiError(
-                                'Widget settings error on page "' . Main::getCurrentUrl() . '" (ComfinoPay API)',
+                                'Widget settings error on page "' . Main::getCurrentPath() . '" (ComfinoPay API)',
                                 $e,
                                 OperationContext::Configuration
                             );
@@ -361,12 +396,11 @@ final class SettingsForm
                     } catch (AuthorizationError|AccessDenied $e) {
                         $errorMessages[] = self::getApiKeyCheckErrorMessage(
                             $e,
-                            $apiKey,
-                            'Widget settings error on page "' . Main::getCurrentUrl() . '" (ComfinoPay API)'
+                            'Widget settings error on page "' . Main::getCurrentPath() . '" (ComfinoPay API)'
                         );
                     } catch (\Throwable $e) {
                         ApiClient::processApiError(
-                            'Widget settings error on page "' . Main::getCurrentUrl() . '" (ComfinoPay API)',
+                            'Widget settings error on page "' . Main::getCurrentPath() . '" (ComfinoPay API)',
                             $e,
                             OperationContext::Configuration
                         );
@@ -421,7 +455,11 @@ final class SettingsForm
         // Enable debug mode admin notice.
         update_user_meta(get_current_user_id(), 'comfino_debug_notice_dismissed', false);
 
-        return ['success' => $success, 'errorMessages' => $errorMessages];
+        return [
+            'success' => $success,
+            'errorMessages' => $errorMessages,
+            'apiKeyVerified' => $success && $apiKeyVerified,
+        ];
     }
 
     /**
@@ -441,7 +479,10 @@ final class SettingsForm
     public static function getFormFields(?string $activeTab = null): array
     {
         if (empty($activeTab)) {
-            return self::getFormFieldsDefinitions();
+            /* The gateway builds its form fields on every request that loads it (storefront, cart, checkout, other
+               plugins' block integrations): the lists fetched from the ComfinoPay API are loaded only on the settings
+               screen, so a slow or unreachable API never delays a shop page. */
+            return self::getFormFieldsDefinitions(self::isSettingsScreen());
         }
 
         $formFields = [];
@@ -453,7 +494,8 @@ final class SettingsForm
                     array_flip([
                         'enabled', 'production_key', 'payment_text_enabled', 'payment_text',  'checkout_product_types',
                         'min_cart_amount', 'cart_value_limits_config', 'use_order_reference',  'paywall_settings_section',
-                        'paywall_direct_redirect', 'paywall_custom_css_url',
+                        'paywall_direct_redirect', 'paywall_tracking_consent', 'tracking_consent_control',
+                        'paywall_custom_css_url',
                     ])
                 );
 
@@ -663,7 +705,7 @@ final class SettingsForm
      * Message for a failed API key check. "API key is not valid" only for a 401, or a 403 whose body is the API's own
      * JSON error. A 403/404 with a non-JSON body (WAF, proxy, wrong API host) is a connection problem, not a key problem.
      */
-    private static function getApiKeyCheckErrorMessage(\Throwable $exception, string $apiKey, string $errorPrefix): string
+    private static function getApiKeyCheckErrorMessage(\Throwable $exception, string $errorPrefix): string
     {
         $invalidApiKey = $exception instanceof AuthorizationError || (
             $exception instanceof AccessDenied &&
@@ -673,8 +715,8 @@ final class SettingsForm
         );
 
         if ($invalidApiKey) {
-            /* translators: s%: ComfinoPay API key */
-            return sprintf(__('API key %s is not valid.', 'comfino-payment-gateway'), $apiKey);
+            // No key in the message, not even a fragment (same message in every ComfinoPay module).
+            return __('API key is not valid.', 'comfino-payment-gateway');
         }
 
         ApiClient::processApiError($errorPrefix, $exception, OperationContext::Configuration);
@@ -683,6 +725,23 @@ final class SettingsForm
             'The API key could not be verified because the ComfinoPay API could not be reached. Please check the connection and try again.',
             'comfino-payment-gateway'
         );
+    }
+
+    /**
+     * Whether the current request is the ComfinoPay settings screen (display or save) in the admin panel.
+     */
+    private static function isSettingsScreen(): bool
+    {
+        if (!is_admin() || wp_doing_ajax()) {
+            return false;
+        }
+
+        // phpcs:disable WordPress.Security.NonceVerification.Recommended -- Read-only screen detection.
+        $page = isset($_GET['page']) ? sanitize_key(wp_unslash($_GET['page'])) : '';
+        $section = isset($_GET['section']) ? sanitize_key(wp_unslash($_GET['section'])) : '';
+        // phpcs:enable WordPress.Security.NonceVerification.Recommended
+
+        return $page === 'wc-settings' && $section === PaymentGateway::GATEWAY_ID;
     }
 
     /**
@@ -696,8 +755,15 @@ final class SettingsForm
      *
      * @return array Complete form field definitions
      */
-    private static function getFormFieldsDefinitions(): array
+    private static function getFormFieldsDefinitions(bool $loadApiLists = true): array
     {
+        $paywallProductTypes = $loadApiLists
+            ? SettingsManager::getProductTypesSelectList(ProductTypesListTypeEnum::LIST_TYPE_PAYWALL)
+            : [];
+        $widgetProductTypes = $loadApiLists
+            ? SettingsManager::getProductTypesSelectList(ProductTypesListTypeEnum::LIST_TYPE_WIDGET)
+            : [];
+
         $fieldDefinitions = [
             'enabled' => [
                 'title' => __('Enable/Disable', 'comfino-payment-gateway'),
@@ -708,7 +774,7 @@ final class SettingsForm
             ],
             'production_key' => [
                 'title' => __('Production environment API key', 'comfino-payment-gateway'),
-                'type' => 'text',
+                'type' => ApiKeyField::FIELD_TYPE,
                 'placeholder' => __('Please enter the key provided during registration', 'comfino-payment-gateway'),
             ],
             'payment_text_enabled' => [
@@ -731,12 +797,9 @@ final class SettingsForm
             'checkout_product_types' => [
                 'title' => __('Payment label product types', 'comfino-payment-gateway'),
                 'type' => 'checkboxset',
-                'values' => SettingsManager::sortProductTypesByPriority(
-                    SettingsManager::getProductTypesSelectList(ProductTypesListTypeEnum::LIST_TYPE_PAYWALL)
-                ),
-                'custom_attributes' => ['data-comfino-max-select' => '2'],
+                'values' => SettingsManager::sortProductTypesByPriority($paywallProductTypes),
                 'description' => __(
-                    'Used only when the custom payment label above is disabled. Select up to two financial product types to show their names in the checkout payment method label.',
+                    'Used only when the custom payment label above is disabled. Select the financial product types whose names are shown in the checkout payment method label.',
                     'comfino-payment-gateway'
                 ),
             ],
@@ -781,8 +844,7 @@ final class SettingsForm
                     'comfino-payment-gateway'
                 ),
             ],
-            /* Hidden in 4.4.0 (not listed in any tab), revealed in 4.5.0. A field missing from the form is never saved, so
-               the stored consent value stays untouched. */
+            // Local only: the merchant gives this consent, ComfinoPay can never write it remotely.
             'paywall_tracking_consent' => [
                 'title' => __('Paywall statistics', 'comfino-payment-gateway'),
                 'type' => 'checkbox',
@@ -790,6 +852,17 @@ final class SettingsForm
                 'default' => ConfigManager::getDefaultValue('paywall_tracking_consent') === true ? 'yes' : 'no',
                 'description' => __(
                     'When enabled, the ComfinoPay product widget and the paywall in the checkout report their views and shopper interactions (e.g. offer and installment changes) to ComfinoPay. These statistics help optimize the widget and the paywall and thus increase sales. Linking product page visits with the checkout additionally requires the shopper\'s consent to analytics cookies in your shop.',
+                    'comfino-payment-gateway'
+                ),
+            ],
+            // Local only, like the switch above; the checkbox, its text and the shopper's decision belong to the SDK.
+            'tracking_consent_control' => [
+                'title' => __('Statistics consent for shoppers', 'comfino-payment-gateway'),
+                'type' => 'checkbox',
+                'label' => __('Let shoppers allow or refuse the statistics themselves', 'comfino-payment-gateway'),
+                'default' => ConfigManager::getDefaultValue('tracking_consent_control') === true ? 'yes' : 'no',
+                'description' => __(
+                    'Shows a ComfinoPay checkbox next to the widget and the ComfinoPay payment option, with which shoppers allow or refuse the shopper journey statistics themselves. Works only with paywall statistics on. Leave it off when your shop has its own cookie consent banner that passes the decision to ComfinoPay: its answer always takes precedence and hides the checkbox.',
                     'comfino-payment-gateway'
                 ),
             ],
@@ -814,7 +887,8 @@ final class SettingsForm
             ],
             'sandbox_key' => [
                 'title' => __('Test environment API key', 'comfino-payment-gateway'),
-                'type' => 'text',
+                'type' => ApiKeyField::FIELD_TYPE,
+                'removable' => true,
                 'description' => __('Ask the supervisor for access to the test environment (key, login, password, link). Remember, the test key is different from the production key.', 'comfino-payment-gateway'),
             ],
             'debug_mode' => [
@@ -868,13 +942,15 @@ final class SettingsForm
             'widget_type' => [
                 'title' => __('Widget type', 'comfino-payment-gateway'),
                 'type' => 'select',
-                'options' => SettingsManager::getWidgetTypesSelectList(),
+                'options' => $loadApiLists ? SettingsManager::getWidgetTypesSelectList() : [],
             ],
             'widget_offer_types' => [
                 'title' => __('Offer types', 'comfino-payment-gateway'),
                 'type' => 'checkboxset',
-                'values' => SettingsManager::getProductTypesSelectList(ProductTypesListTypeEnum::LIST_TYPE_WIDGET),
-                'default' => [key(SettingsManager::getProductTypesSelectList(ProductTypesListTypeEnum::LIST_TYPE_WIDGET))],
+                'values' => $widgetProductTypes,
+                'default' => $loadApiLists
+                    ? [key($widgetProductTypes)]
+                    : (array) ConfigManager::getDefaultValue('widget_offer_types'),
                 'description' => __('Other payment methods (Installments 0%, Buy now, pay later, Installments for companies, Leasing) available after consulting a ComfinoPay advisor (kontakt@comfino.pl).', 'comfino-payment-gateway'),
             ],
             'widget_show_provider_logos' => [

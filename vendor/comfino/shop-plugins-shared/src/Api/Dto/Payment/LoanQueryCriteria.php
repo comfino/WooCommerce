@@ -6,18 +6,33 @@ namespace Comfino\Api\Dto\Payment;
 
 class LoanQueryCriteria
 {
+    /**
+     * @var int
+     */
     public $loanAmount;
-    
+    /**
+     * @var int|null
+     */
     public $loanTerm;
-    
+    /**
+     * @var LoanTypeEnum|null
+     */
     public $loanType;
-    
+    /**
+     * @var int|null
+     */
     public $priceModifier;
-    
+    /**
+     * @var LoanTypeEnum[]|null
+     */
     public $productTypes;
-    
+    /**
+     * @var string|null
+     */
     public $taxId;
-    
+    /**
+     * @var AllowedProductConfig[]|null
+     */
     public $allowedProductsConfig;
 
     /**

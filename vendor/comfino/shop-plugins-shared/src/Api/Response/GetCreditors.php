@@ -6,6 +6,9 @@ namespace Comfino\Api\Response;
 
 class GetCreditors extends Base
 {
+    /**
+     * @var array<string, string[]>
+     */
     public $creditors;
 
     /**

@@ -3,7 +3,6 @@
 namespace Comfino\Api;
 
 use Comfino\Api\Exception\AccessDenied;
-use Comfino\Api\Exception\TooManyRequests;
 use Comfino\Common\Backend\Factory\ApiClientFactory;
 use Comfino\Common\Backend\Log\ResponseBodySummarizer;
 use Comfino\Common\Exception\ConnectionTimeout;
@@ -14,6 +13,7 @@ use Comfino\ErrorLogger;
 use Comfino\Extended\Api\Dto\Plugin\OperationContext;
 use Comfino\Main;
 use Comfino\PaymentGateway;
+use Comfino\View\PaymentErrorCatalogue;
 use ComfinoExternal\Psr\Http\Client\NetworkExceptionInterface;
 
 if (!defined('ABSPATH')) {
@@ -45,61 +45,40 @@ final class ApiClient
 
     /** @var \Comfino\Common\Api\Client */
     private static $apiClient;
+    /** @var \Comfino\Common\Api\Client|null Short-timeout, single-attempt client of queued requests */
+    private static $minimalTimeoutClient;
 
     public static function getInstance(?bool $sandboxMode = null, ?string $apiKey = null): \Comfino\Common\Api\Client
     {
-        if ($sandboxMode === null) {
-            $sandboxMode = ConfigManager::isSandboxMode();
-        }
-
-        if ($apiKey === null) {
-            if ($sandboxMode) {
-                $apiKey = (string) ConfigManager::getConfigurationValue('COMFINO_SANDBOX_API_KEY');
-            } else {
-                $apiKey = (string) ConfigManager::getConfigurationValue('COMFINO_API_KEY');
-            }
-        }
+        [$sandboxMode, $apiKey] = self::resolveCredentials($sandboxMode, $apiKey);
 
         if (self::$apiClient === null) {
-            [$connectionTimeout, $transferTimeout, $connectionMaxNumAttempts] = self::getTransportSettings();
-
-            self::$apiClient = (new ApiClientFactory())->createClient(
-                $apiKey,
-                sprintf(
-                    'WC Comfino [%s], WP [%s], WC [%s], PHP [%s], %s',
-                    ...array_merge(
-                        array_values(ConfigManager::getEnvironmentInfo([
-                            'plugin_version',
-                            'wordpress_version',
-                            'shop_version',
-                            'php_version',
-                        ])),
-                        [Main::getShopDomain()]
-                    )
-                ),
-                ConfigManager::getApiHost(),
-                Main::getShopLanguage(),
-                $connectionTimeout,
-                $transferTimeout,
-                $connectionMaxNumAttempts,
-                self::getDevEnvCurlOptions()
-            );
-
-            self::$apiClient->setClientHostName(Main::getShopDomain());
-            self::$apiClient->addCustomHeader('Comfino-Build-Timestamp', (string) PaymentGateway::BUILD_TS);
+            self::$apiClient = self::createClient($apiKey, self::getTransportSettings());
         } else {
-            self::$apiClient->setCustomApiHost(ConfigManager::getApiHost());
-            self::$apiClient->setApiKey($apiKey);
-            self::$apiClient->setApiLanguage(Main::getShopLanguage());
+            self::repointClient(self::$apiClient, $apiKey);
         }
 
-        if ($sandboxMode) {
-            self::$apiClient->enableSandboxMode();
+        return self::applySandboxMode(self::$apiClient, $sandboxMode);
+    }
+
+    /**
+     * Client of the requests sent through the outbound request queue (inline attempt and drains): about 1 s to
+     * connect, 2 s to transfer and one attempt (ConfigManager::getQueueTransportOptions()), so a failed attempt is
+     * queued quickly instead of holding the request. A separate instance: the main client keeps its own timeouts.
+     */
+    public static function getMinimalTimeoutInstance(
+        ?bool $sandboxMode = null,
+        ?string $apiKey = null
+    ): \Comfino\Common\Api\Client {
+        [$sandboxMode, $apiKey] = self::resolveCredentials($sandboxMode, $apiKey);
+
+        if (self::$minimalTimeoutClient === null) {
+            self::$minimalTimeoutClient = self::createClient($apiKey, ConfigManager::getQueueTransportOptions());
         } else {
-            self::$apiClient->disableSandboxMode();
+            self::repointClient(self::$minimalTimeoutClient, $apiKey);
         }
 
-        return self::$apiClient;
+        return self::applySandboxMode(self::$minimalTimeoutClient, $sandboxMode);
     }
 
     /**
@@ -174,6 +153,83 @@ final class ApiClient
             CURLOPT_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS,
             CURLOPT_REDIR_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS,
         ];
+    }
+
+    /**
+     * Fills in the credentials not given from the configuration.
+     *
+     * @return array{0: bool, 1: string}
+     */
+    private static function resolveCredentials(?bool $sandboxMode, ?string $apiKey): array
+    {
+        if ($sandboxMode === null) {
+            $sandboxMode = ConfigManager::isSandboxMode();
+        }
+
+        if ($apiKey === null) {
+            if ($sandboxMode) {
+                $apiKey = (string) ConfigManager::getConfigurationValue('COMFINO_SANDBOX_API_KEY');
+            } else {
+                $apiKey = (string) ConfigManager::getConfigurationValue('COMFINO_API_KEY');
+            }
+        }
+
+        return [$sandboxMode, $apiKey];
+    }
+
+    /**
+     * @param int[] $transportSettings [connect timeout, transfer timeout, connect attempts]
+     */
+    private static function createClient(string $apiKey, array $transportSettings): \Comfino\Common\Api\Client
+    {
+        [$connectionTimeout, $transferTimeout, $connectionMaxNumAttempts] = $transportSettings;
+
+        $client = (new ApiClientFactory())->createClient(
+            $apiKey,
+            sprintf(
+                'WC Comfino [%s], WP [%s], WC [%s], PHP [%s], %s',
+                ...array_merge(
+                    array_values(ConfigManager::getEnvironmentInfo([
+                        'plugin_version',
+                        'wordpress_version',
+                        'shop_version',
+                        'php_version',
+                    ])),
+                    [Main::getShopDomain()]
+                )
+            ),
+            ConfigManager::getApiHost(),
+            Main::getShopLanguage(),
+            $connectionTimeout,
+            $transferTimeout,
+            $connectionMaxNumAttempts,
+            self::getDevEnvCurlOptions()
+        );
+
+        $client->setClientHostName(Main::getShopDomain());
+        $client->addCustomHeader('Comfino-Build-Timestamp', (string) PaymentGateway::BUILD_TS);
+
+        return $client;
+    }
+
+    private static function repointClient(\Comfino\Common\Api\Client $client, string $apiKey): void
+    {
+        $client->setCustomApiHost(ConfigManager::getApiHost());
+        $client->setApiKey($apiKey);
+        $client->setApiLanguage(Main::getShopLanguage());
+    }
+
+    private static function applySandboxMode(
+        \Comfino\Common\Api\Client $client,
+        bool $sandboxMode
+    ): \Comfino\Common\Api\Client {
+        if ($sandboxMode) {
+            $client->enableSandboxMode();
+        } else {
+            $client->disableSandboxMode();
+        }
+
+        return $client;
     }
 
     /**
@@ -259,15 +315,36 @@ final class ApiClient
         }
     }
 
+    /**
+     * Logs and reports an API error and returns the shopper message. A timeout, connection error, 429 or 5xx counts
+     * toward the circuit that withdraws the payment option (ApiHealth).
+     */
     public static function processApiError(
         string $errorPrefix,
         \Throwable $exception,
         string $context = OperationContext::ApiCommunication
     ): array {
-        $userErrorMessage = __(
-            'There was a technical problem. Please try again in a moment and it should work!',
-            'comfino-payment-gateway'
-        );
+        ApiHealth::recordFailure($exception);
+
+        return self::handleApiError($errorPrefix, $exception, $context);
+    }
+
+    /**
+     * Logs and reports an API error like processApiError(), without counting it toward the circuit: for failures that
+     * say nothing about the API's current state, such as a queued request given up after its last attempt.
+     */
+    public static function reportApiError(
+        string $errorPrefix,
+        \Throwable $exception,
+        string $context = OperationContext::ApiCommunication
+    ): void {
+        self::handleApiError($errorPrefix, $exception, $context);
+    }
+
+    private static function handleApiError(string $errorPrefix, \Throwable $exception, string $context): array
+    {
+        // A fixed message per error class: no text of the API response or of the exception reaches the shopper.
+        $userErrorMessage = PaymentErrorCatalogue::getMessage(PaymentErrorCatalogue::getCodeForException($exception));
 
         $statusCode = 500;
         $isTimeout = false;
@@ -280,9 +357,7 @@ final class ApiClient
             $requestBody = $exception->getRequestBody();
             $responseBody = $exception->getResponseBody();
 
-            if ($exception instanceof AccessDenied && $statusCode === 404) {
-                $userErrorMessage = $exception->getMessage();
-            } elseif ($exception instanceof ConnectionTimeout) {
+            if ($exception instanceof ConnectionTimeout) {
                 $isTimeout = true;
                 $connectAttemptIdx = $exception->getConnectAttemptIdx();
                 $connectionTimeout = $exception->getConnectionTimeout();
@@ -298,17 +373,6 @@ final class ApiClient
                         'connection_timeout' => $exception->getConnectionTimeout(),
                         'transfer_timeout' => $exception->getTransferTimeout(),
                     ]
-                );
-            } elseif ($statusCode < 500 && !$exception instanceof TooManyRequests) {
-                $userErrorMessage = __(
-                    'We have a configuration problem. The store is already working on a solution!',
-                    'comfino-payment-gateway'
-                );
-            } elseif ($statusCode < 504 || $exception instanceof TooManyRequests) {
-                // A rate-limited request (429) is a temporary outage for the customer, not a shop misconfiguration.
-                $userErrorMessage = __(
-                    'It looks like we have an outage. We\'ll fix it as soon as possible!',
-                    'comfino-payment-gateway'
                 );
             }
         } elseif ($exception instanceof NetworkExceptionInterface) {

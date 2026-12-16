@@ -8,22 +8,41 @@ use Comfino\Api\Dto\Order\Customer\Address;
 
 class Customer
 {
+    /**
+     * @var string
+     */
     public $firstName;
-    
+    /**
+     * @var string
+     */
     public $lastName;
-    
+    /**
+     * @var string
+     */
     public $email;
-    
+    /**
+     * @var string
+     */
     public $phoneNumber;
-    
+    /**
+     * @var string
+     */
     public $ip;
-    
+    /**
+     * @var string|null
+     */
     public $taxId;
-    
+    /**
+     * @var bool|null
+     */
     public $regular;
-    
+    /**
+     * @var bool|null
+     */
     public $logged;
-    
+    /**
+     * @var Address|null
+     */
     public $address;
 
     /**

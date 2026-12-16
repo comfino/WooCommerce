@@ -6,10 +6,17 @@ namespace Comfino\Api\Response;
 
 class CreateOrder extends Base
 {
+    /**
+     * @var string
+     */
     public $status;
-    
+    /**
+     * @var string
+     */
     public $externalId;
-    
+    /**
+     * @var string
+     */
     public $applicationUrl;
 
     /**

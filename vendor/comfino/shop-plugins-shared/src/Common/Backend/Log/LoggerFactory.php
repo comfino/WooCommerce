@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Comfino\Common\Backend\Log;
 
+use ComfinoExternal\Monolog\Handler\HandlerInterface;
 use ComfinoExternal\Monolog\Logger;
 use ComfinoExternal\Monolog\Handler\RotatingFileHandler;
 use ComfinoExternal\Monolog\Formatter\LineFormatter;
@@ -11,6 +12,24 @@ use ComfinoExternal\Monolog\Processor\PsrLogMessageProcessor;
 
 final class LoggerFactory
 {
+    public const CHANNEL_DEBUG = 'comfino_debug';
+    public const CHANNEL_ERROR = 'comfino_error';
+
+    /**
+     * @var array<int, callable(string): ?HandlerInterface>
+     */
+    private static $handlerFactories = [];
+
+    public static function addHandlerFactory(callable $factory): void
+    {
+        self::$handlerFactories[] = $factory;
+    }
+
+    public static function resetHandlerFactories(): void
+    {
+        self::$handlerFactories = [];
+    }
+
     /**
      * @param string $logFilePath
      * @param string $minLevel
@@ -21,7 +40,7 @@ final class LoggerFactory
     {
         self::ensureLogDirectory($logFilePath);
 
-        $logger = new Logger('comfino_debug');
+        $logger = new Logger(self::CHANNEL_DEBUG);
 
         $level = self::stringToLevel($minLevel);
 
@@ -35,6 +54,7 @@ final class LoggerFactory
             )
         );
 
+        self::pushExtraHandlers($logger);
         $logger->pushHandler($handler);
 
         if ($enableSanitization) {
@@ -56,7 +76,7 @@ final class LoggerFactory
     {
         self::ensureLogDirectory($logFilePath);
 
-        $logger = new Logger('comfino_error');
+        $logger = new Logger(self::CHANNEL_ERROR);
 
         $level = self::stringToLevel('error');
 
@@ -70,6 +90,7 @@ final class LoggerFactory
             )
         );
 
+        self::pushExtraHandlers($logger);
         $logger->pushHandler($handler);
 
         if ($enableSanitization) {
@@ -96,7 +117,7 @@ final class LoggerFactory
     ): Logger {
         self::ensureLogDirectory($logFilePath);
 
-        $logger = new Logger('comfino_debug');
+        $logger = new Logger(self::CHANNEL_DEBUG);
         $level = self::stringToLevel($minLevel);
 
         $handler = new RotatingFileHandler($logFilePath, $maxFiles, $level, true, 0644);
@@ -109,6 +130,7 @@ final class LoggerFactory
             )
         );
 
+        self::pushExtraHandlers($logger);
         $logger->pushHandler($handler);
 
         if ($enableSanitization) {
@@ -187,6 +209,21 @@ final class LoggerFactory
     Deny from all
 </IfModule>
 HTACCESS;
+
+    private static function pushExtraHandlers(Logger $logger): void
+    {
+        foreach (self::$handlerFactories as $factory) {
+            try {
+                $handler = $factory($logger->getName());
+            } catch (\Throwable $e) {
+                continue;
+            }
+
+            if ($handler instanceof HandlerInterface) {
+                $logger->pushHandler($handler);
+            }
+        }
+    }
 
     /**
      * @param string $logFilePath

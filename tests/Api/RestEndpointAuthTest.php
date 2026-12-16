@@ -6,6 +6,8 @@ use Comfino\Api\ApiService;
 use Comfino\Common\Backend\Factory\ApiServiceFactory;
 use Comfino\Common\Backend\RestEndpointManager;
 use Comfino\PaymentGateway;
+use ComfinoExternal\Psr\Http\Message\ResponseInterface;
+use ComfinoExternal\Psr\Http\Message\ServerRequestInterface;
 use ComfinoExternal\Sunrise\Http\Factory\ServerRequestFactory;
 use ComfinoExternal\Sunrise\Http\Factory\StreamFactory;
 
@@ -131,6 +133,34 @@ class RestEndpointAuthTest extends \PHPUnit_Framework_TestCase
     }
 
     /**
+     * S23: a request rejected by the signature check gets no plugin version header, and S16 counts it as a rejection.
+     */
+    public function testRejectedRequestGetsNoPluginVersionHeader(): void
+    {
+        $manager = $this->createEndpointManager([self::PRODUCTION_API_KEY]);
+        $response = $manager->processRequest(null, $this->createRequest(hash('sha3-256', 'wrong-key' . self::REQUEST_BODY)));
+
+        $this->assertContains($response->getStatusCode(), [401, 403]);
+        $this->assertFalse($response->hasHeader('Comfino-Plugin'));
+        $this->assertTrue($this->isSignatureRejection($response));
+    }
+
+    /**
+     * S23: a verified request gets the plugin version header, and its 4xx answers are not counted as rejections.
+     */
+    public function testVerifiedRequestGetsPluginVersionHeader(): void
+    {
+        $manager = $this->createEndpointManager([self::PRODUCTION_API_KEY]);
+        $response = $manager->processRequest(
+            null,
+            $this->createRequest(hash('sha3-256', self::PRODUCTION_API_KEY . self::REQUEST_BODY))
+        );
+
+        $this->assertTrue($response->hasHeader('Comfino-Plugin'));
+        $this->assertFalse($this->isSignatureRejection($response));
+    }
+
+    /**
      * @param string[] $apiKeys
      */
     private function createEndpointManager(array $apiKeys): RestEndpointManager
@@ -148,10 +178,7 @@ class RestEndpointAuthTest extends \PHPUnit_Framework_TestCase
      */
     private function requestIsAuthorized(RestEndpointManager $manager, $crSignature): bool
     {
-        $request = (new ServerRequestFactory())
-            ->createServerRequest('POST', 'https://shop.example/wp-json/comfino/configuration')
-            ->withHeader('CR-Signature', $crSignature)
-            ->withBody((new StreamFactory())->createStream(self::REQUEST_BODY));
+        $request = $this->createRequest($crSignature);
 
         $verifyRequest = new \ReflectionMethod(RestEndpointManager::class, 'verifyRequest');
         $verifyRequest->setAccessible(true);
@@ -163,6 +190,22 @@ class RestEndpointAuthTest extends \PHPUnit_Framework_TestCase
         }
 
         return true;
+    }
+
+    private function createRequest(string $crSignature): ServerRequestInterface
+    {
+        return (new ServerRequestFactory())
+            ->createServerRequest('POST', 'https://shop.example/wp-json/comfino/configuration')
+            ->withHeader('CR-Signature', $crSignature)
+            ->withBody((new StreamFactory())->createStream(self::REQUEST_BODY));
+    }
+
+    private function isSignatureRejection(ResponseInterface $response): bool
+    {
+        $method = new \ReflectionMethod(ApiService::class, 'isSignatureRejection');
+        $method->setAccessible(true);
+
+        return $method->invoke(null, $response);
     }
 
     /**

@@ -6,8 +6,13 @@ namespace Comfino\Api\Response;
 
 class GetPaywall extends Base
 {
+    /**
+     * @var string
+     */
     public $paywallBody;
-    
+    /**
+     * @var string
+     */
     public $paywallHash;
 
     /**

@@ -8,6 +8,9 @@ use Comfino\Api\Response\Base;
 
 class GetSupportedPlatforms extends Base
 {
+    /**
+     * @var array<int, array{code: string, name: string}>
+     */
     public $platforms;
 
     /**

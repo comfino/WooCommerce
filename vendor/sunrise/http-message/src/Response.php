@@ -37,6 +37,7 @@ class Response extends Message implements ResponseInterface, StatusCodeInterface
     /**
      * @param int|null $statusCode
      * @param string|null $reasonPhrase
+     * @param array<string, string|string[]>|null $headers
      * @param StreamInterface|null $body
      * @param string|null $protocolVersion
      */

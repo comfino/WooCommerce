@@ -28,7 +28,7 @@ use const UPLOAD_ERR_OK;
 class UploadedFile implements UploadedFileInterface
 {
     /**
-     * @var array<int,
+     * @var array<int, string>
      */
     public const UPLOAD_ERRORS = UPLOAD_ERRORS;
     /**
@@ -69,7 +69,9 @@ class UploadedFile implements UploadedFileInterface
         }
         $this->size = $size;
         $this->error = $error;
-        
+        /**
+     * @var string
+     */
         $errorMessage = static::UPLOAD_ERRORS[$error] ?? 'Unknown error';
         $this->errorMessage = $errorMessage;
         $this->clientFilename = $clientFilename;

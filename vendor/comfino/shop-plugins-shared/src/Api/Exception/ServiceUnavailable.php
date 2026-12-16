@@ -10,10 +10,17 @@ class ServiceUnavailable extends \RuntimeException implements HttpErrorException
 {
     use SensitiveHttpExceptionTrait;
 
+    /**
+     * @var string
+     */
     private $url;
-    
+    /**
+     * @var string
+     */
     private $requestBody;
-    
+    /**
+     * @var string
+     */
     private $responseBody;
 
     public function __construct(string $message = '', int $code = 0, ?\Throwable $previous = null, string $url = '', string $requestBody = '', string $responseBody = '')

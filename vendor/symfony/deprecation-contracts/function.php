@@ -15,6 +15,7 @@ if (!\function_exists('ComfinoExternal\trigger_deprecation')) {
      * @param string $package
      * @param string $version
      * @param string $message
+     * @param mixed ...$args
      */
     function trigger_deprecation(string $package, string $version, string $message, ...$args): void
     {

@@ -18,10 +18,14 @@ namespace Comfino\Frontend;
 
 final class ThemeFamilyRules
 {
+    /**
+     * @var array<string, callable(string[]): bool>
+     */
     private $rules = [];
 
     /**
      * @param string $family
+     * @param callable(string[]): bool $predicate
      */
     public function register(string $family, callable $predicate): void
     {

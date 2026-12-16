@@ -6,8 +6,13 @@ namespace Comfino\Api\Response;
 
 class GetPaywallItemDetails extends Base
 {
+    /**
+     * @var string
+     */
     public $productDetails;
-    
+    /**
+     * @var string
+     */
     public $listItemData;
 
     /**

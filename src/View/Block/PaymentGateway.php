@@ -11,7 +11,7 @@ use Comfino\ErrorLogger;
 use Comfino\Extended\Api\Dto\Plugin\OperationContext;
 use Comfino\FinancialProduct\ProductTypesListTypeEnum;
 use Comfino\Main;
-use Comfino\Order\OrderManager;
+use Comfino\Sdk\SdkAvailability;
 use Comfino\View\FrontendManager;
 use Comfino\View\PaywallCartSerializer;
 
@@ -67,19 +67,34 @@ final class PaymentGateway extends AbstractPaymentMethodType
         /** @var \Comfino_Payment_Gateway $comfino_payment_gateway */
         global $comfino_payment_gateway;
 
+        /* Local fallback for shoppers who cannot load the ComfinoPay CDN (usually already in the page head through
+           Main::enqueueCheckoutEmergencyAssets()): a dependency of the CDN script, so it always runs before it. */
+        Main::enqueueEmergencyAssets(true);
+
         wp_enqueue_style('comfino-item-gate', ConfigManager::getCheckoutCssUrl());
 
         wp_register_script(
             'comfino-blocks',
             ConfigManager::getBlocksCheckoutScriptUrl(),
-            ['wc-blocks-registry', 'wc-settings', 'wp-element', 'wp-html-entities', 'wp-i18n'],
+            ['wc-blocks-registry', 'wc-settings', 'wp-element', 'wp-html-entities', 'wp-i18n', 'comfino-emergency'],
             null,
             true
         );
         wp_script_add_data('comfino-blocks', 'crossorigin', 'anonymous');
         wp_enqueue_script('comfino-blocks');
 
-        $scriptIds = ['comfino-blocks'];
+        /* Runs after the CDN script (a failed <script src> does not stop the scripts that follow it): registers a plain
+           ComfinoPay payment method when the CDN script could not register the real one. */
+        wp_register_script(
+            'comfino-blocks-emergency',
+            FrontendManager::getLocalScriptUrl('comfino-blocks-emergency.min.js'),
+            ['wc-blocks-registry', 'wc-settings', 'wp-element', 'comfino-emergency', 'comfino-blocks'],
+            \Comfino\PaymentGateway::VERSION,
+            true
+        );
+        wp_enqueue_script('comfino-blocks-emergency');
+
+        $scriptIds = ['comfino-blocks', 'comfino-blocks-emergency'];
 
         DebugLogger::logEvent(
             '[PAYWALL]', 'get_payment_method_script_handles registered scripts.',
@@ -105,14 +120,16 @@ final class PaymentGateway extends AbstractPaymentMethodType
         ApiClient::pinCheckoutTrackId();
 
         $wcCart = WC()->cart;
+        // Kept in sync with Main::renderPaywallIframe(): on the order-pay page the order being paid decides.
+        $orderPayOrder = Main::getOrderPayOrder();
         $authToken = FrontendManager::getAuthToken();
 
         $allowedProductTypes = null;
         $shopCart = null;
 
-        if ($wcCart !== null) {
+        if ($wcCart !== null || $orderPayOrder !== null) {
             try {
-                $shopCart = OrderManager::getShopCart($wcCart);
+                $shopCart = Main::getCheckoutShopCart($wcCart, $orderPayOrder);
                 $allowedProductTypes = SettingsManager::getAllowedProductTypes(
                     ProductTypesListTypeEnum::LIST_TYPE_PAYWALL,
                     $shopCart
@@ -141,11 +158,15 @@ final class PaymentGateway extends AbstractPaymentMethodType
             }
         }
 
+        // Shoppers cannot load the ComfinoPay CDN: the checkout starts in emergency mode.
+        $sdkUnavailable = SdkAvailability::isUnavailable();
+
         return [
             'authToken' => $authToken,
             'loggingToken' => FrontendManager::getLoggingToken(),
             'trackId' => FrontendManager::getTrackId(),
             'trackingConsent' => ConfigManager::isPaywallTrackingEnabled(),
+            'consentControl' => ConfigManager::isConsentControlEnabled(),
             'loanAmount' => $loanAmount,
             'environment' => ConfigManager::isSandboxMode() ? 'sandbox' : 'production',
             'sdkScriptUrl' => ConfigManager::getSdkScriptUrl(),
@@ -183,7 +204,17 @@ final class PaymentGateway extends AbstractPaymentMethodType
             'flags' => ConfigManager::getRemoteFlags() ?: null,
             // Forwarded as received (raw PROMO included): the SDK interprets the attributes and gates on `flags`.
             'flagAttributes' => ConfigManager::getCheckoutFlagAttributes() ?: null,
-            'scriptNonce' => (string) apply_filters('comfino_csp_script_nonce', ''),
+            // Read by the emergency scripts (the SDK ignores it). Kept in sync with Main::renderPaywallIframe().
+            'sdkUnavailable' => $sdkUnavailable,
+            /* Settings of comfino-emergency.js (the classic checkout renders them as #comfino-emergency-config) and of
+               the plain payment method registered by comfino-blocks-emergency.js. */
+            'emergency' => Main::getEmergencyConfig(true, $sdkUnavailable) + [
+                'title' => $this->gateway !== null ? wp_strip_all_tags($this->gateway->get_title()) : 'ComfinoPay',
+                'note' => __(
+                    'The financing offer will be chosen after you go to the ComfinoPay website.',
+                    'comfino-payment-gateway'
+                ),
+            ],
         ];
     }
 }

@@ -145,6 +145,40 @@ class ConfigManagerTest extends \PHPUnit_Framework_TestCase
         $this->assertArrayNotHasKey('wordpress_version', $envInfo);
     }
 
+    public function testDatabaseVersionFallsBackWhenItCannotBeRead(): void
+    {
+        global $wpdb;
+
+        $originalWpdb = $wpdb;
+
+        try {
+            // No connection handle: wpdb::db_version() throws a TypeError from mysqli_get_server_info(null).
+            $wpdb = new class {
+                public function db_version(): string
+                {
+                    throw new \TypeError('mysqli_get_server_info(): Argument #1 ($mysql) must be of type mysqli, null given');
+                }
+            };
+
+            $this->assertSame('n/a', ConfigManager::getEnvironmentInfo(['database_version'])['database_version']);
+
+            $wpdb = null;
+
+            $this->assertSame('n/a', ConfigManager::getEnvironmentInfo(['database_version'])['database_version']);
+
+            $wpdb = new class {
+                public function db_version(): string
+                {
+                    return '8.0.36';
+                }
+            };
+
+            $this->assertSame('8.0.36', ConfigManager::getEnvironmentInfo(['database_version'])['database_version']);
+        } finally {
+            $wpdb = $originalWpdb;
+        }
+    }
+
     public function testGetAllProductCategories(): void
     {
         // Mock functions are handled in bootstrap.php.
@@ -165,7 +199,7 @@ class ConfigManagerTest extends \PHPUnit_Framework_TestCase
 
     public function testGetApiKey(): void
     {
-        $this->assertNull(ConfigManager::getApiKey());
+        $this->assertEmpty(ConfigManager::getApiKey());
     }
 
     public function testGetWidgetKey(): void

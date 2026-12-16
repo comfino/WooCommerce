@@ -47,7 +47,7 @@ final class ShopPluginError
      */
     public $errorMessage;
     /**
-     * @var array<array-key,
+     * @var array<array-key, mixed>
      */
     public $environment = [];
     /**
@@ -85,6 +85,7 @@ final class ShopPluginError
      * @param OperationContext $context
      * @param string $errorCode
      * @param string $errorMessage
+     * @param array<array-key, mixed> $environment
      * @param string|null $apiEndpoint
      * @param string|null $apiRequestUrl
      * @param string|null $apiRequest

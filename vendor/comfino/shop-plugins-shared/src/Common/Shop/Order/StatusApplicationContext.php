@@ -10,13 +10,20 @@ final class StatusApplicationContext
      * @var string
      */
     private $scope = '';
-    
+    /**
+     * @var array<string, self>
+     */
     private static $instances = [];
 
     /**
      * @var int
      */
     private $depth = 0;
+
+    /**
+     * @var \Comfino\Common\Shop\Order\StatusNotificationData|null
+     */
+    private $notificationData;
 
     /**
      * @param string $scope
@@ -72,17 +79,27 @@ final class StatusApplicationContext
 
     /**
      * @template T
+     * @param callable(): T $callback
+     * @param StatusNotificationData|null $notificationData
      * @return T
      */
-    public function apply(callable $callback)
+    public function apply(callable $callback, ?StatusNotificationData $notificationData = null)
     {
+        $previousData = $this->notificationData;
+        $this->notificationData = $notificationData;
         $this->depth++;
 
         try {
             return $callback();
         } finally {
             $this->depth--;
+            $this->notificationData = $previousData;
         }
+    }
+
+    public function getNotificationData(): ?StatusNotificationData
+    {
+        return $this->notificationData;
     }
 
     public function isActiveInScope(): bool

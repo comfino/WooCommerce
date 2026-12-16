@@ -37,7 +37,8 @@ abstract class AbstractShopEnvironmentBuilder
     }
 
     /**
-     * @return array<string,
+     * @param array{type: string, productId?: int|string|null}|null $pageContext
+     * @return array<string, mixed>
      */
     public function buildForFrontend($pageContext = null): array
     {
@@ -59,6 +60,7 @@ abstract class AbstractShopEnvironmentBuilder
 
     /**
      * @param string|null $testProductUrl
+     * @param array<string, mixed> $meta
      */
     public function buildForBackendReport($testProductUrl = null, $meta = []): ShopEnvironmentReport
     {
@@ -82,7 +84,8 @@ abstract class AbstractShopEnvironmentBuilder
 
     /**
      * @param string|null $testProductUrl
-     * @return array<string,
+     * @param array<string, mixed> $meta
+     * @return array<string, mixed>
      */
     public function buildReportArray($testProductUrl = null, $meta = []): array
     {

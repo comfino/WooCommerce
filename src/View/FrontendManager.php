@@ -458,7 +458,7 @@ final class FrontendManager
                 }
             ));
 
-            // getWidgetVariables() reports PRODUCT_PRICE as a PLN float; the SDK expects grosze (smallest unit).
+            // getWidgetVariables() reports PRODUCT_PRICE as a PLN float; the SDK expects minor units (the smallest currency unit).
             $priceFloat = $notNull($variables['PRODUCT_PRICE'] ?? null);
             $price = $priceFloat === null ? null : (int) round(((float) $priceFloat) * 100);
 
@@ -467,8 +467,9 @@ final class FrontendManager
                 'environment' => ConfigManager::isSandboxMode() ? 'sandbox' : 'production',
                 'widgetKey' => $settings['COMFINO_WIDGET_KEY'] ?? null,
                 /* No loggingToken / trackId here: the config is part of the (possibly full-page-cached) product page.
-                   The loader from getWidgetLoaderScript() merges the per-visitor values in. */
+                   The widget script merges the per-visitor values in from the uncached `sessionUrl` endpoint. */
                 'trackingConsent' => ConfigManager::isPaywallTrackingEnabled(),
+                'consentControl' => ConfigManager::isConsentControlEnabled(),
                 'widgetTargetSelector' => $settings['COMFINO_WIDGET_TARGET_SELECTOR'] ?? null,
                 'priceSelector' => $settings['COMFINO_WIDGET_PRICE_SELECTOR'] ?? null,
                 'priceAttribute' => ($settings['COMFINO_WIDGET_PRICE_ATTRIBUTE'] ?? '') ?: null,
@@ -500,6 +501,8 @@ final class FrontendManager
                         'currency' => $variables['CURRENCY'] ?? Main::getShopCurrency(),
                     ]
                 ),
+                // Uncached endpoint with the per-visitor values, merged in by the widget script (session overlay).
+                'sessionUrl' => ApiService::getEndpointUrl('widgetSession') ?: null,
             ];
 
             // Drops nulls and anything outside WIDGET_CONFIG_KEYS, so omitted options fall through to the SDK / CDN-profile defaults.
@@ -514,12 +517,7 @@ final class FrontendManager
                 return '';
             }
 
-            /* The data attributes feed resources/js/front/widget-loader.js, which merges the per-visitor values (track ID,
-               logging token) from the uncached session endpoint into the config and then loads the widget script. */
-            return '<script type="application/json" id="' . ProductWidgetScriptHelper::CONFIG_ELEMENT_ID . '" ' .
-                'data-widget-script-url="' . esc_url(ConfigManager::getProductWidgetScriptUrl()) . '" ' .
-                'data-session-url="' . esc_url(ApiService::getEndpointUrl('widgetSession')) . '">' .
-                $json . '</script>';
+            return '<script type="application/json" id="' . ProductWidgetScriptHelper::CONFIG_ELEMENT_ID . '">' . $json . '</script>';
         } catch (\Throwable $e) {
             // processError() already reports the error.
             self::processError('Widget config element', $e, null, null, null, '[ERROR]', OperationContext::WidgetRendering);
@@ -609,7 +607,7 @@ final class FrontendManager
         return array_merge(
             wp_kses_allowed_html('post'),
             [
-                'input' => ['id' => [], 'name' => [], 'value' => [], 'class' => [], 'style' => [], 'title' => [], 'placeholder' => [], 'type' => [], 'checked' => [], 'readonly' => [], 'disabled' => [], 'required' => [], 'data-comfino-max-select' => []],
+                'input' => ['id' => [], 'name' => [], 'value' => [], 'class' => [], 'style' => [], 'title' => [], 'placeholder' => [], 'type' => [], 'checked' => [], 'readonly' => [], 'disabled' => [], 'required' => [], 'autocomplete' => [], 'spellcheck' => []],
                 'textarea' => ['id' => [], 'name' => [], 'class' => [], 'style' => [], 'title' => [], 'placeholder' => [], 'rows' => [], 'cols' => [], 'readonly' => [], 'disabled' => [], 'required' => []],
                 'select' => ['id' => [], 'name' => [], 'multiple' => [], 'disabled' => [], 'required' => []],
                 'option' => ['value' => [], 'selected' => [], 'label' => [], 'disabled' => []],

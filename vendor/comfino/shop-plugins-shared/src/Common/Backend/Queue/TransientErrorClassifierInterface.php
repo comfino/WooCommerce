@@ -7,6 +7,7 @@ namespace Comfino\Common\Backend\Queue;
 interface TransientErrorClassifierInterface
 {
     /**
+     * @return string
      * @param string $operationType
      * @param \Throwable $error
      */

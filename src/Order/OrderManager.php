@@ -17,119 +17,65 @@ if (!defined('ABSPATH')) {
 
 final class OrderManager
 {
+    /** Order meta: loan type sent to ComfinoPay with the create-order request (after any substitution). */
+    public const LOAN_TYPE_META_KEY = '_comfino_loan_type';
+    /** Order meta: loan term sent to ComfinoPay with the create-order request (after any substitution). */
+    public const LOAN_TERM_META_KEY = '_comfino_loan_term';
+
+    /**
+     * Stores on the order what is sent to ComfinoPay with the create-order request: the financing offer (answered to
+     * status notifications) and the total in minor units (checked before the order is marked paid, see AmountCheck).
+     * Written before the request, so an order ComfinoPay created despite a lost response still has it; a retry
+     * overwrites it. HPOS-safe (order meta API).
+     */
+    public static function storeSentOrderData(\WC_Order $order, string $loanType, int $loanTerm, int $loanAmount): void
+    {
+        $order->update_meta_data(self::LOAN_TYPE_META_KEY, $loanType);
+        $order->update_meta_data(self::LOAN_TERM_META_KEY, (string) $loanTerm);
+        $order->update_meta_data(AmountCheck::LOAN_AMOUNT_META_KEY, (string) $loanAmount);
+        // A new ComfinoPay order for this order: a mismatch of an earlier one is noted again if it recurs.
+        $order->delete_meta_data(AmountCheck::MISMATCH_REPORTED_META_KEY);
+        $order->save();
+    }
+
     /**
      * Converts WooCommerce cart to ComfinoPay cart structure for API submission.
      *
-     * Transforms cart data including products, prices, delivery costs, and tax information
-     * into the format expected by ComfinoPay API. Handles product variations, category inheritance,
-     * and optional price modifiers.
+     * Every item is priced from its cart line (after coupons and price filters, see getLinePrices()). The cart total
+     * also holds fees and per-unit rounding, which are not in the lines: the shared library adds a balancing item for
+     * them when the cart is serialized for the API.
      *
      * @param \WC_Cart $cart WooCommerce cart object containing items and totals
-     * @param int $priceModifier Optional price modifier in cents (e.g., custom commission). Default 0.
      *
      * @return Cart ComfinoPay cart structure with cart items, totals, and delivery information
      *
      * @throws \InvalidArgumentException If cart total value is negative
      * @throws \Exception If cart data cannot be retrieved or processed
      */
-    public static function getShopCart(\WC_Cart $cart, int $priceModifier = 0): Cart
+    public static function getShopCart(\WC_Cart $cart): Cart
     {
-        $totalValue = (int) round($cart->get_total('edit') * 100);
+        $totalValue = self::toMinorUnits($cart->get_total('edit'));
 
         if ($totalValue < 0) {
             throw new \InvalidArgumentException('Total value must not be negative.');
         }
 
-        if ($priceModifier > 0 && $priceModifier < $totalValue) {
-            // Add price modifier (e.g., custom commission).
-            $totalValue += $priceModifier;
-        }
+        $cartItems = [];
 
-        $cartItems = array_map(
-            static function (array $item): CartItemInterface {
-                /** @var \WC_Product $product */
-                $product = $item['data'];
-                $imageId = $product->get_image_id();
-
-                if ($imageId !== '') {
-                    $imageUrl = wp_get_attachment_image_url($imageId, 'full');
-                } else {
-                    $imageUrl = null;
-                }
-
-                $categoryIds = $product->get_category_ids();
-
-                if (empty($categoryIds) && $product instanceof \WC_Product_Variation  &&
-                    ($parentProduct = wc_get_product($product->get_parent_id())) instanceof \WC_Product
-                ) {
-                    $categoryIds = $parentProduct->get_category_ids();
-                }
-
-                // Both functions return '' for a product without a price.
-                $grossPrice = (int) round((float) wc_get_price_including_tax($product) * 100);
-                $netPrice = (int) round((float) wc_get_price_excluding_tax($product) * 100);
-
-                if (!empty($taxRates = \WC_Tax::get_rates($product->get_tax_class()))) {
-                    $taxRate = reset($taxRates);
-                } else {
-                    $taxRate = null;
-                }
-
-                return new CartItem(
-                    new Product(
-                        $product->get_name(),
-                        $grossPrice,
-                        (string) $product->get_id(),
-                        self::getProductCategories($categoryIds),
-                        $product->get_sku(),
-                        $imageUrl,
-                        $categoryIds,
-                        $taxRate !== null ? $netPrice : $grossPrice,
-                        $taxRate !== null ? (int) $taxRate['rate'] : null,
-                        $taxRate !== null ? $grossPrice - $netPrice : 0
-                    ),
-                    (int) $item['quantity']
-                );
-            },
-            array_filter(
-                $cart->get_cart(),
-                static function ($item): bool {
-                    // A cart item of a deleted or unpublished product has no product object.
-                    return is_array($item) && isset($item['data']) && $item['data'] instanceof \WC_Product;
-                }
-            )
-        );
-
-        $totalNetValue = 0;
-        $totalTaxValue = 0;
-
-        foreach ($cartItems as $cartItem) {
-            if ($cartItem->getProduct()->getNetPrice() !== null) {
-                $totalNetValue += ($cartItem->getProduct()->getNetPrice() * $cartItem->getQuantity());
+        foreach ($cart->get_cart() as $item) {
+            // A cart item of a deleted or unpublished product has no product object.
+            if (!is_array($item) || !isset($item['data']) || !$item['data'] instanceof \WC_Product) {
+                continue;
             }
 
-            if ($cartItem->getProduct()->getTaxValue() !== null) {
-                $totalTaxValue += ($cartItem->getProduct()->getTaxValue() * $cartItem->getQuantity());
-            }
+            $cartItems[] = self::buildCartItem(
+                $item['data'],
+                (int) ($item['quantity'] ?? 0),
+                self::getLinePrices($item)
+            );
         }
 
-        if (is_float($totalNetValue) || $totalNetValue > PHP_INT_MAX) {
-            throw new \InvalidArgumentException('Total net value must be integer not greater than PHP_INT_MAX.');
-        }
-
-        if (is_float($totalTaxValue) || $totalTaxValue > PHP_INT_MAX) {
-            throw new \InvalidArgumentException('Total tax value must be integer not greater than PHP_INT_MAX.');
-        }
-
-        if ($totalNetValue === 0) {
-            $totalNetValue = null;
-        }
-
-        if ($totalTaxValue === 0) {
-            $totalTaxValue = null;
-        }
-
-        $deliveryCost = (int) round(($cart->get_shipping_total() + $cart->get_shipping_tax()) * 100);
+        $deliveryCost = self::toMinorUnits((float) $cart->get_shipping_total() + (float) $cart->get_shipping_tax());
 
         /* Paid delivery defaults to no-VAT semantics (net equals gross, tax value 0, rate null); the actual net
            cost, tax value and rate are filled in below when a shipping tax rate applies. Free delivery stays null. */
@@ -153,22 +99,161 @@ final class OrderManager
             }
 
             if ($taxRate !== null && (float) $cart->get_shipping_tax() > 0.0) {
-                $deliveryNetCost = (int) round($cart->get_shipping_total() * 100);
-                $deliveryTaxValue = (int) round($cart->get_shipping_tax() * 100);
+                $deliveryNetCost = self::toMinorUnits($cart->get_shipping_total());
+                $deliveryTaxValue = self::toMinorUnits($cart->get_shipping_tax());
                 $deliveryTaxRate = (int) $taxRate['rate'];
             }
         }
 
-        return new Cart(
+        return self::createCart(
             $totalValue,
-            $totalNetValue,
-            $totalTaxValue,
+            $cartItems,
             $deliveryCost,
             $deliveryNetCost,
             $deliveryTaxRate,
-            $deliveryTaxValue,
-            $cartItems
+            $deliveryTaxValue
         );
+    }
+
+    /**
+     * Converts a WooCommerce order to ComfinoPay cart structure: what the shopper pays for this order, independent of
+     * the session cart (order-pay page, status notification answer).
+     *
+     * Product lines are priced from the order item line values (after coupons), fees are sent as lines of their own,
+     * shipping as the delivery cost, and the total is the order total. Order-level differences left (rounding) are
+     * balanced by the shared library when the cart is serialized for the API.
+     *
+     * @throws \InvalidArgumentException If the order total is negative
+     */
+    public static function getShopCartFromOrder(\WC_Order $order): Cart
+    {
+        $totalValue = self::toMinorUnits($order->get_total('edit'));
+
+        if ($totalValue < 0) {
+            throw new \InvalidArgumentException('Total value must not be negative.');
+        }
+
+        $cartItems = [];
+
+        foreach ($order->get_items('line_item') as $item) {
+            if (!$item instanceof \WC_Order_Item_Product) {
+                continue;
+            }
+
+            $quantity = (int) $item->get_quantity();
+            $linePrices = self::getLinePrices([
+                'line_total' => $item->get_total('edit'),
+                'line_tax' => $item->get_total_tax('edit'),
+                'quantity' => $quantity,
+            ]);
+            $product = $item->get_product();
+
+            if ($product instanceof \WC_Product) {
+                $cartItems[] = self::buildCartItem($product, $quantity, $linePrices, (string) $item->get_name());
+
+                continue;
+            }
+
+            // The product was deleted after the order was placed: the order line still tells what was sold.
+            $grossPrice = $linePrices !== null ? $linePrices[0] : 0;
+
+            $cartItems[] = new CartItem(
+                new Product(
+                    (string) $item->get_name(),
+                    $grossPrice,
+                    (string) $item->get_product_id(),
+                    null,
+                    null,
+                    null,
+                    null,
+                    $linePrices !== null ? $linePrices[1] : $grossPrice,
+                    null,
+                    $linePrices !== null ? $linePrices[2] : 0
+                ),
+                $quantity
+            );
+        }
+
+        foreach ($order->get_items('fee') as $fee) {
+            if (!$fee instanceof \WC_Order_Item_Fee) {
+                continue;
+            }
+
+            $feeNet = self::toMinorUnits($fee->get_total('edit'));
+            $feeTax = self::toMinorUnits($fee->get_total_tax('edit'));
+
+            if ($feeNet + $feeTax === 0) {
+                continue;
+            }
+
+            $cartItems[] = new CartItem(
+                new Product(
+                    (string) $fee->get_name(),
+                    $feeNet + $feeTax,
+                    null,
+                    $feeNet + $feeTax < 0 ? 'DISCOUNT' : 'ADDITIONAL_FEE',
+                    null,
+                    null,
+                    null,
+                    $feeNet,
+                    null,
+                    $feeTax
+                ),
+                1
+            );
+        }
+
+        $deliveryNetCost = self::toMinorUnits($order->get_shipping_total('edit'));
+        $deliveryTaxValue = self::toMinorUnits($order->get_shipping_tax('edit'));
+        $deliveryCost = $deliveryNetCost + $deliveryTaxValue;
+        $deliveryTaxRate = null;
+
+        if ($deliveryCost <= 0) {
+            // Free delivery: no cost breakdown.
+            $deliveryCost = 0;
+            $deliveryNetCost = null;
+            $deliveryTaxValue = null;
+        } elseif ($deliveryTaxValue > 0 && $deliveryNetCost > 0) {
+            // VAT rate is tax/net, as a whole percentage (the same unit as the item rates).
+            $deliveryTaxRate = (int) round($deliveryTaxValue / $deliveryNetCost * 100);
+        }
+
+        return self::createCart(
+            $totalValue,
+            $cartItems,
+            $deliveryCost,
+            $deliveryNetCost,
+            $deliveryTaxRate,
+            $deliveryTaxValue
+        );
+    }
+
+    /**
+     * Prices of one cart or order line per unit, in minor units: gross, net and tax.
+     *
+     * The line values already carry what WooCommerce and other plugins did to the line: coupons (fixed-cart coupons
+     * are distributed over the lines too), per-line price filters, tiered quantity prices. `line_total` is always
+     * without tax, so `line_total + line_tax` is the gross line amount. Fees are not part of any line.
+     *
+     * @param array $line Cart item (`line_total`, `line_tax`, `quantity`) or the same keys built from an order item
+     *
+     * @return int[]|null [gross, net, tax] per unit, null when the line has no usable total or quantity (the caller
+     *                    then prices the item from the product)
+     */
+    public static function getLinePrices(array $line): ?array
+    {
+        $quantity = isset($line['quantity']) && is_numeric($line['quantity']) ? (int) $line['quantity'] : 0;
+        $lineTotal = $line['line_total'] ?? null;
+        $lineTax = $line['line_tax'] ?? 0;
+
+        if ($quantity <= 0 || !is_numeric($lineTotal) || !is_numeric($lineTax)) {
+            return null;
+        }
+
+        $gross = (int) round(((float) $lineTotal + (float) $lineTax) * 100 / $quantity);
+        $net = (int) round((float) $lineTotal * 100 / $quantity);
+
+        return [$gross, $net, $gross - $net];
     }
 
     /**
@@ -675,6 +760,117 @@ final class OrderManager
             __('Comfino status', 'comfino-payment-gateway'),
             __('ComfinoPay status', 'comfino-payment-gateway'),
         ])));
+    }
+
+    /**
+     * One ComfinoPay cart item of a product line: priced from the line when its prices are known, else from the
+     * product's own price. The tax rate is a property of the product's tax class, not of the line.
+     *
+     * @param int[]|null $linePrices [gross, net, tax] per unit from getLinePrices()
+     * @param string|null $name Line name (order items keep the name of the time of the order), product name when null
+     */
+    private static function buildCartItem(
+        \WC_Product $product,
+        int $quantity,
+        ?array $linePrices,
+        ?string $name = null
+    ): CartItemInterface {
+        $imageId = $product->get_image_id();
+        $imageUrl = !empty($imageId) ? wp_get_attachment_image_url($imageId, 'full') : null;
+        $categoryIds = $product->get_category_ids();
+
+        if (empty($categoryIds) && $product instanceof \WC_Product_Variation &&
+            ($parentProduct = wc_get_product($product->get_parent_id())) instanceof \WC_Product
+        ) {
+            $categoryIds = $parentProduct->get_category_ids();
+        }
+
+        if ($linePrices !== null) {
+            [$grossPrice, $netPrice] = $linePrices;
+        } else {
+            // Both functions return '' for a product without a price.
+            $grossPrice = (int) round((float) wc_get_price_including_tax($product) * 100);
+            $netPrice = (int) round((float) wc_get_price_excluding_tax($product) * 100);
+        }
+
+        if (!empty($taxRates = \WC_Tax::get_rates($product->get_tax_class()))) {
+            $taxRate = reset($taxRates);
+        } else {
+            $taxRate = null;
+        }
+
+        return new CartItem(
+            new Product(
+                $name !== null && $name !== '' ? $name : $product->get_name(),
+                $grossPrice,
+                (string) $product->get_id(),
+                self::getProductCategories($categoryIds),
+                $product->get_sku(),
+                $imageUrl !== false ? $imageUrl : null,
+                $categoryIds,
+                $taxRate !== null ? $netPrice : $grossPrice,
+                $taxRate !== null ? (int) $taxRate['rate'] : null,
+                $taxRate !== null ? $grossPrice - $netPrice : 0
+            ),
+            $quantity
+        );
+    }
+
+    /**
+     * Builds the ComfinoPay cart with the net and tax totals summed from the items (the same shape and validation for
+     * the cart and the order path).
+     *
+     * @param CartItemInterface[] $cartItems
+     *
+     * @throws \InvalidArgumentException If a summed total is not an integer
+     */
+    private static function createCart(
+        int $totalValue,
+        array $cartItems,
+        int $deliveryCost,
+        ?int $deliveryNetCost,
+        ?int $deliveryTaxRate,
+        ?int $deliveryTaxValue
+    ): Cart {
+        $totalNetValue = 0;
+        $totalTaxValue = 0;
+
+        foreach ($cartItems as $cartItem) {
+            if ($cartItem->getProduct()->getNetPrice() !== null) {
+                $totalNetValue += ($cartItem->getProduct()->getNetPrice() * $cartItem->getQuantity());
+            }
+
+            if ($cartItem->getProduct()->getTaxValue() !== null) {
+                $totalTaxValue += ($cartItem->getProduct()->getTaxValue() * $cartItem->getQuantity());
+            }
+        }
+
+        if (is_float($totalNetValue) || $totalNetValue > PHP_INT_MAX) {
+            throw new \InvalidArgumentException('Total net value must be integer not greater than PHP_INT_MAX.');
+        }
+
+        if (is_float($totalTaxValue) || $totalTaxValue > PHP_INT_MAX) {
+            throw new \InvalidArgumentException('Total tax value must be integer not greater than PHP_INT_MAX.');
+        }
+
+        return new Cart(
+            $totalValue,
+            $totalNetValue !== 0 ? $totalNetValue : null,
+            $totalTaxValue !== 0 ? $totalTaxValue : null,
+            $deliveryCost,
+            $deliveryNetCost,
+            $deliveryTaxRate,
+            $deliveryTaxValue,
+            $cartItems
+        );
+    }
+
+    /**
+     * @param float|string|int|null $amount Amount in the shop currency
+     */
+    private static function toMinorUnits($amount): int
+    {
+        return (int) round(round((float) $amount, 2) * 100);
     }
 
     /**

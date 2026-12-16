@@ -103,7 +103,9 @@ class Stream implements StreamInterface
         if (!is_resource($this->resource)) {
             return \false;
         }
-        
+        /**
+     * @var array{seekable: bool}
+     */
         $metadata = stream_get_meta_data($this->resource);
         return $metadata['seekable'];
     }
@@ -151,7 +153,9 @@ class Stream implements StreamInterface
         if (!is_resource($this->resource)) {
             return \false;
         }
-        
+        /**
+     * @var array{mode: string}
+     */
         $metadata = stream_get_meta_data($this->resource);
         return strpbrk($metadata['mode'], '+acwx') !== \false;
     }
@@ -182,7 +186,9 @@ class Stream implements StreamInterface
         if (!is_resource($this->resource)) {
             return \false;
         }
-        
+        /**
+     * @var array{mode: string}
+     */
         $metadata = stream_get_meta_data($this->resource);
         return strpbrk($metadata['mode'], '+r') !== \false;
     }
@@ -246,7 +252,9 @@ class Stream implements StreamInterface
         if (!is_resource($this->resource)) {
             return null;
         }
-        
+        /**
+     * @var array{size: int}|false
+     */
         $stats = fstat($this->resource);
         if ($stats === \false) {
             return null;

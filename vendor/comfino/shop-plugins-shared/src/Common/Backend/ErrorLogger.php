@@ -102,6 +102,9 @@ final class ErrorLogger extends Logger
      */
     private static $logger;
 
+    /**
+     * @var callable|null
+     */
     private $previousExceptionHandler = null;
 
     /**
@@ -210,6 +213,7 @@ final class ErrorLogger extends Logger
      * @param string|null $apiRequest
      * @param string|null $apiResponse
      * @param string|null $stackTrace
+     * @param array<string, int|float|bool|string|null> $details
      */
     public function sendError(
         $category,
@@ -220,7 +224,8 @@ final class ErrorLogger extends Logger
         $apiRequestUrl = null,
         $apiRequest = null,
         $apiResponse = null,
-        $stackTrace = null
+        $stackTrace = null,
+        $details = []
     ): void {
         if (preg_match('/Error .*in |Exception .*in /', $errorMessage) && strpos(self::normalizePath($errorMessage), self::normalizePath($this->modulePath)) === false) {
             return;
@@ -241,6 +246,12 @@ final class ErrorLogger extends Logger
         $callEnv = array_merge($this->environment, [
             'caller' => $this->formatContext($this->extractCallerContext()),
         ]);
+
+        $details = $this->sanitizeDetails($details);
+
+        if ($details !== []) {
+            $callEnv['details'] = $details;
+        }
 
         $normalizedMessage = $this->normalizer->normalizeMessage($errorMessage);
         $normalizedTrace = $stackTrace !== null ? $this->normalizer->normalizeStackTrace($stackTrace) : null;
@@ -274,6 +285,10 @@ final class ErrorLogger extends Logger
         ], static function ($value) {
             return $value !== null;
         });
+
+        if ($details !== []) {
+            $logContext['details'] = $details;
+        }
 
         if ($errorsSendingDisabled) {
             $this->logError($logPrefix, $normalizedMessage, $logContext);
@@ -449,6 +464,33 @@ final class ErrorLogger extends Logger
     }
 
     /**
+     * @param array $details
+     * @return array<string, int|float|bool|string|null>
+     */
+    private function sanitizeDetails(array $details): array
+    {
+        $clean = [];
+
+        foreach ($details as $key => $value) {
+            if (count($clean) >= 16) {
+                break;
+            }
+
+            if (!is_string($key) || preg_match('/^[a-zA-Z][a-zA-Z0-9_]{0,31}$/', $key) !== 1) {
+                continue;
+            }
+
+            if ($value === null || is_int($value) || is_bool($value) || (is_float($value) && is_finite($value)) ||
+                (is_string($value) && mb_strlen($value, 'UTF-8') <= 256)
+            ) {
+                $clean[$key] = $value;
+            }
+        }
+
+        return $clean === [] ? [] : SensitiveDataRedactor::redactStructure($clean);
+    }
+
+    /**
      * @param string $path
      * @return string
      */
@@ -538,7 +580,7 @@ final class ErrorLogger extends Logger
     }
 
     /**
-     * @return array<string,
+     * @return array<string, mixed>
      */
     private function extractCallerContext(): array
     {
@@ -554,6 +596,7 @@ final class ErrorLogger extends Logger
     }
 
     /**
+     * @param array<string, mixed> $context
      * @return string
      */
     private function formatContext(array $context): string

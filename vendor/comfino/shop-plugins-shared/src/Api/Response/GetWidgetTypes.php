@@ -8,8 +8,13 @@ use Comfino\Widget\WidgetTypeEnum;
 
 class GetWidgetTypes extends Base
 {
+    /**
+     * @var WidgetTypeEnum[]
+     */
     public $widgetTypes;
-    
+    /**
+     * @var string[]
+     */
     public $widgetTypesWithNames;
 
     /**

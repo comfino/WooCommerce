@@ -14,16 +14,29 @@ use ComfinoExternal\Psr\Http\Message\ResponseInterface;
 
 class ValidateOrder extends Base
 {
+    /**
+     * @var string
+     */
     public $trackId;
-    
+    /**
+     * @var bool
+     */
     public $success;
-    
+    /**
+     * @var int
+     */
     public $httpStatusCode;
-    
+    /**
+     * @var string[]
+     */
     public $errors;
-    
+    /**
+     * @var bool
+     */
     public $isNetworkError;
-    
+    /**
+     * @var int
+     */
     public $errorCode;
 
     public function __construct(Request $request, ?ResponseInterface $response, SerializerInterface $serializer, ?\Throwable $exception = null)

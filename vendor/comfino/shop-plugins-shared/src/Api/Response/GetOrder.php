@@ -11,22 +11,41 @@ use Comfino\Api\Dto\Payment\LoanTypeEnum;
 
 class GetOrder extends Base
 {
+    /**
+     * @var string
+     */
     public $orderId;
-    
+    /**
+     * @var string
+     */
     public $status;
-    
+    /**
+     * @var \DateTime|null
+     */
     public $createdAt;
-    
+    /**
+     * @var string
+     */
     public $applicationUrl;
-    
+    /**
+     * @var string
+     */
     public $notifyUrl;
-    
+    /**
+     * @var string
+     */
     public $returnUrl;
-    
+    /**
+     * @var LoanParameters
+     */
     public $loanParameters;
-    
+    /**
+     * @var Cart
+     */
     public $cart;
-    
+    /**
+     * @var Customer
+     */
     public $customer;
 
     /**

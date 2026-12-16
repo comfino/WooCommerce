@@ -6,6 +6,9 @@ namespace Comfino\Api\Response;
 
 class GetUserSettings extends Base
 {
+    /**
+     * @var array<string, mixed>
+     */
     public $flags;
 
     /**
@@ -29,7 +32,7 @@ class GetUserSettings extends Base
     }
 
     /**
-     * @return array<string,
+     * @return array<string, mixed>
      * @param string $flag
      */
     public function getFlagAttributes($flag): array

@@ -8,12 +8,21 @@ use Comfino\Api\Dto\Order\Cart\CartItem;
 
 class Cart
 {
+    /**
+     * @var int
+     */
     public $totalAmount;
-    
+    /**
+     * @var int
+     */
     public $deliveryCost;
-    
+    /**
+     * @var string|null
+     */
     public $category;
-    
+    /**
+     * @var CartItem[]
+     */
     public $products;
 
     /**

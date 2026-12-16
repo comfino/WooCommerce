@@ -49,6 +49,7 @@ final class ConfigManager
         'COMFINO_ALLOWED_PRODUCTS_CONFIG_FORBIDDEN_PROD_TYPES' => 'allowed_products_config_forbidden_prod_types',
         'COMFINO_PAYWALL_DIRECT_REDIRECT' => 'paywall_direct_redirect',
         'COMFINO_PAYWALL_TRACKING_CONSENT' => 'paywall_tracking_consent',
+        'COMFINO_TRACKING_CONSENT_CONTROL' => 'tracking_consent_control',
         'COMFINO_PAYWALL_CUSTOM_CSS_URL' => 'paywall_custom_css_url',
         'COMFINO_WIDGET_ENABLED' => 'widget_enabled',
         'COMFINO_WIDGET_KEY' => 'widget_key',
@@ -76,6 +77,14 @@ final class ConfigManager
         'COMFINO_ERROR_LOGGING_ACCESS_TOKEN' => 'error_logging_access_token',
         'COMFINO_ERROR_LOGGING_ACCESS_TOKEN_EXPIRES_AT' => 'error_logging_access_token_expires_at',
         'COMFINO_REMOTE_FLAGS' => 'remote_flags',
+        'COMFINO_RETRY_QUEUE_ENABLED' => 'retry_queue_enabled',
+        'COMFINO_RETRY_QUEUE_MAX_ATTEMPTS' => 'retry_queue_max_attempts',
+        'COMFINO_RETRY_QUEUE_BATCH_SIZE' => 'retry_queue_batch_size',
+        'COMFINO_RETRY_QUEUE_COOLDOWN' => 'retry_queue_cooldown',
+        'COMFINO_RETRY_QUEUE_BASE_DELAY' => 'retry_queue_base_delay',
+        'COMFINO_RETRY_QUEUE_MAX_DELAY' => 'retry_queue_max_delay',
+        'COMFINO_API_QUEUE_CONNECT_TIMEOUT' => 'api_queue_connect_timeout',
+        'COMFINO_API_QUEUE_TIMEOUT' => 'api_queue_timeout',
     ];
 
     public const CONFIG_OPTIONS = [
@@ -91,6 +100,7 @@ final class ConfigManager
             'COMFINO_USE_ORDER_REFERENCE' => ConfigurationManager::OPT_VALUE_TYPE_BOOL,
             'COMFINO_PAYWALL_DIRECT_REDIRECT' => ConfigurationManager::OPT_VALUE_TYPE_BOOL,
             'COMFINO_PAYWALL_TRACKING_CONSENT' => ConfigurationManager::OPT_VALUE_TYPE_BOOL,
+            'COMFINO_TRACKING_CONSENT_CONTROL' => ConfigurationManager::OPT_VALUE_TYPE_BOOL,
             'COMFINO_PAYWALL_CUSTOM_CSS_URL' => ConfigurationManager::OPT_VALUE_TYPE_STRING,
         ],
         'sale_settings' => [
@@ -139,7 +149,28 @@ final class ConfigManager
             'COMFINO_ERROR_LOGGING_ACCESS_TOKEN' => ConfigurationManager::OPT_VALUE_TYPE_STRING,
             'COMFINO_ERROR_LOGGING_ACCESS_TOKEN_EXPIRES_AT' => ConfigurationManager::OPT_VALUE_TYPE_INT,
             'COMFINO_REMOTE_FLAGS' => ConfigurationManager::OPT_VALUE_TYPE_STRING_ARRAY,
+            // Outbound request queue: local only, never in ACCESSIBLE_CONFIG_OPTIONS (see getRetryQueueOptions()).
+            'COMFINO_RETRY_QUEUE_ENABLED' => ConfigurationManager::OPT_VALUE_TYPE_BOOL,
+            'COMFINO_RETRY_QUEUE_MAX_ATTEMPTS' => ConfigurationManager::OPT_VALUE_TYPE_INT,
+            'COMFINO_RETRY_QUEUE_BATCH_SIZE' => ConfigurationManager::OPT_VALUE_TYPE_INT,
+            'COMFINO_RETRY_QUEUE_COOLDOWN' => ConfigurationManager::OPT_VALUE_TYPE_INT,
+            'COMFINO_RETRY_QUEUE_BASE_DELAY' => ConfigurationManager::OPT_VALUE_TYPE_INT,
+            'COMFINO_RETRY_QUEUE_MAX_DELAY' => ConfigurationManager::OPT_VALUE_TYPE_INT,
+            'COMFINO_API_QUEUE_CONNECT_TIMEOUT' => ConfigurationManager::OPT_VALUE_TYPE_INT,
+            'COMFINO_API_QUEUE_TIMEOUT' => ConfigurationManager::OPT_VALUE_TYPE_INT,
         ],
+    ];
+
+    /** Options of the outbound request queue: local only, never remotely writable. */
+    public const RETRY_QUEUE_CONFIG_OPTIONS = [
+        'COMFINO_RETRY_QUEUE_ENABLED',
+        'COMFINO_RETRY_QUEUE_MAX_ATTEMPTS',
+        'COMFINO_RETRY_QUEUE_BATCH_SIZE',
+        'COMFINO_RETRY_QUEUE_COOLDOWN',
+        'COMFINO_RETRY_QUEUE_BASE_DELAY',
+        'COMFINO_RETRY_QUEUE_MAX_DELAY',
+        'COMFINO_API_QUEUE_CONNECT_TIMEOUT',
+        'COMFINO_API_QUEUE_TIMEOUT',
     ];
 
     public const ACCESSIBLE_CONFIG_OPTIONS = [
@@ -197,6 +228,9 @@ final class ConfigManager
     private const REMOTE_FLAGS_FAILURE_TTL = 300;
     private const REMOTE_FLAG_NAME_PATTERN = '/^[A-Z0-9_]{1,64}$/';
 
+    // Lines of the visitor's cart sent to the product page (promotion line), at most.
+    private const WIDGET_CART_ITEMS_LIMIT = 50;
+
     private const ERROR_LOGGING_TOKEN_COOLDOWN_CACHE_KEY = 'error_logging_token_claim_cooldown';
     // Pause after a failed claim.
     private const ERROR_LOGGING_TOKEN_FAILURE_TTL = 300;
@@ -235,7 +269,7 @@ final class ConfigManager
      */
     public static function getEnvironmentInfo(?array $selectedEnvFields = null): array
     {
-        global $wp_version, $wpdb;
+        global $wp_version;
 
         $envFields = [
             'plugin_version' => PaymentGateway::VERSION,
@@ -245,7 +279,7 @@ final class ConfigManager
             'php_version' => PHP_VERSION,
             'server_software' => sanitize_text_field(wp_unslash($_SERVER['SERVER_SOFTWARE'] ?? 'n/a')),
             'server_name' => sanitize_text_field(wp_unslash($_SERVER['SERVER_NAME'] ?? 'n/a')),
-            'database_version' => $wpdb->db_version(),
+            'database_version' => self::getDatabaseVersion(),
         ];
 
         if (empty($selectedEnvFields)) {
@@ -261,6 +295,32 @@ final class ConfigManager
         }
 
         return $filteredEnvFields;
+    }
+
+    /**
+     * Database server version, or "n/a" when it can't be read. Called while rendering storefront pages, so it must
+     * never throw: wpdb::db_version() raises a TypeError from mysqli_get_server_info() when the connection handle is
+     * null.
+     */
+    private static function getDatabaseVersion(): string
+    {
+        global $wpdb;
+
+        if (!is_object($wpdb) || !method_exists($wpdb, 'db_version')) {
+            return 'n/a';
+        }
+
+        if ($wpdb instanceof \wpdb && empty($wpdb->dbh)) {
+            return 'n/a';
+        }
+
+        try {
+            $version = $wpdb->db_version();
+        } catch (\Throwable $e) {
+            return 'n/a';
+        }
+
+        return is_string($version) && $version !== '' ? $version : 'n/a';
     }
 
     /**
@@ -372,8 +432,63 @@ final class ConfigManager
     }
 
     /**
+     * Whether the ComfinoPay SDK shows shoppers its statistics consent control next to the widget and the payment
+     * option. Only together with the paywall statistics; the control, its text and the stored decision belong to the SDK.
+     */
+    public static function isConsentControlEnabled(): bool
+    {
+        return self::isPaywallTrackingEnabled() &&
+            self::getInstance()->getConfigurationValue('COMFINO_TRACKING_CONSENT_CONTROL') === true;
+    }
+
+    /**
      * @return string[]
      */
+    /**
+     * Whether order cancellations and error reports go through the outbound request queue. A value never stored
+     * (before the 4.5.0 upgrade wrote the defaults) reads as the default, on.
+     */
+    public static function isRetryQueueEnabled(): bool
+    {
+        return (bool) self::getConfigurationValue('COMFINO_RETRY_QUEUE_ENABLED');
+    }
+
+    /**
+     * Queue settings, cast and clamped: stored values may be strings, and the queue constructor rejects out-of-range
+     * ones.
+     *
+     * @return array{max_attempts: int, batch_size: int, cooldown: int, base_delay: int, max_delay: int}
+     */
+    public static function getRetryQueueOptions(): array
+    {
+        $baseDelay = self::getClampedInt('COMFINO_RETRY_QUEUE_BASE_DELAY', 0, 3600);
+
+        return [
+            'max_attempts' => self::getClampedInt('COMFINO_RETRY_QUEUE_MAX_ATTEMPTS', 1, 50),
+            'batch_size' => self::getClampedInt('COMFINO_RETRY_QUEUE_BATCH_SIZE', 1, 100),
+            'cooldown' => self::getClampedInt('COMFINO_RETRY_QUEUE_COOLDOWN', 0, 3600),
+            'base_delay' => $baseDelay,
+            'max_delay' => max($baseDelay, self::getClampedInt('COMFINO_RETRY_QUEUE_MAX_DELAY', 0, 86400)),
+        ];
+    }
+
+    /**
+     * Transport settings of the short-timeout client of queued requests: always one attempt (never 0, which the shared
+     * client would turn into its default), the transfer timeout above the connect timeout.
+     *
+     * @return int[] [connect timeout, transfer timeout, connect attempts]
+     */
+    public static function getQueueTransportOptions(): array
+    {
+        $connectTimeout = self::getClampedInt('COMFINO_API_QUEUE_CONNECT_TIMEOUT', 1, ApiClient::MAX_CONNECT_TIMEOUT);
+        $transferTimeout = max(
+            $connectTimeout + 1,
+            self::getClampedInt('COMFINO_API_QUEUE_TIMEOUT', 1, ApiClient::MAX_TRANSFER_TIMEOUT)
+        );
+
+        return [$connectTimeout, $transferTimeout, 1];
+    }
+
     public static function getWidgetOfferTypes(): array
     {
         if (is_array($offerTypes = self::getConfigurationValue('COMFINO_WIDGET_OFFER_TYPES'))) {
@@ -905,6 +1020,130 @@ final class ConfigManager
         return ['trackId' => $trackId ?: null, 'loggingToken' => $loggingToken ?: null];
     }
 
+    /**
+     * Visitor-variant product values of the widget (price, cart details, the financial product types available for
+     * that price), for the uncached session endpoint. Read from the product ID of the request, never from the page
+     * context. Only the language and currency for a product that is missing or not published.
+     *
+     * @return array<string, mixed> language, currency; price, productCartDetails, availableProductTypes when known
+     */
+    public static function getWidgetProductSessionValues(int $productId): array
+    {
+        $values = ['language' => Main::getShopLanguage(), 'currency' => Main::getShopCurrency()];
+
+        if ($productId <= 0 || !(($product = wc_get_product($productId)) instanceof \WC_Product) ||
+            (method_exists($product, 'get_status') && $product->get_status() !== 'publish')
+        ) {
+            return $values;
+        }
+
+        $productData = self::getProductData($productId);
+
+        if ($productData['price'] !== 'null') {
+            // The SDK expects the price in minor units, like the widget config.
+            $values['price'] = (int) round(((float) $productData['price']) * 100);
+        }
+
+        if (is_array($productData['product_cart_details'])) {
+            $values['productCartDetails'] = $productData['product_cart_details'];
+        }
+
+        if (is_array($productData['available_product_types'])) {
+            $values['availableProductTypes'] = array_values(
+                array_map('strval', $productData['available_product_types'])
+            );
+        }
+
+        return $values;
+    }
+
+    /**
+     * Cart of the current visitor for the uncached session endpoint (see getWidgetCartValues()). A REST request does
+     * not load the cart: it is loaded here, and only for a visitor who already has a WooCommerce session, so a product
+     * view never starts one.
+     *
+     * @return array<string, mixed> cartTotal, cartItemsCount and cartItems; empty without a cart
+     */
+    public static function getWidgetCartSessionValues(): array
+    {
+        if (!self::hasWooCommerceSessionCookie() || !function_exists('WC')) {
+            return [];
+        }
+
+        if (WC()->cart === null) {
+            wc_load_cart();
+        }
+
+        return WC()->cart instanceof \WC_Cart ? self::getWidgetCartValues(WC()->cart) : [];
+    }
+
+    /**
+     * The total the shopper would pay now (minor units, the same definition as at checkout), the number of items and the
+     * items in a basic form (name, gross unit price in minor units, quantity, category path). Empty for an empty cart. Never
+     * part of the widget config embedded in the page, which may be served from a full-page cache.
+     *
+     * @return array<string, mixed> cartTotal, cartItemsCount and cartItems; empty without a cart
+     */
+    public static function getWidgetCartValues(\WC_Cart $cart): array
+    {
+        $itemsCount = 0;
+
+        foreach ($cart->get_cart() as $item) {
+            $itemsCount += is_array($item) ? (int) ($item['quantity'] ?? 0) : 0;
+        }
+
+        if ($itemsCount <= 0) {
+            return [];
+        }
+
+        $values = [
+            'cartTotal' => (int) round(((float) $cart->get_total('edit')) * 100),
+            'cartItemsCount' => $itemsCount,
+        ];
+
+        try {
+            $shopCart = OrderManager::getShopCart($cart);
+            $products = $shopCart->getAsArray()['products'] ?? [];
+        } catch (\Throwable $e) {
+            // The total is enough for the threshold; the item list is optional.
+            return $values;
+        }
+
+        $values['cartTotal'] = $shopCart->getTotalAmount();
+        $values['cartItems'] = [];
+
+        foreach (array_slice($products, 0, self::WIDGET_CART_ITEMS_LIMIT) as $product) {
+            $values['cartItems'][] = [
+                'name' => self::truncate((string) ($product['name'] ?? ''), 255),
+                'price' => (int) ($product['price'] ?? 0),
+                'quantity' => (int) ($product['quantity'] ?? 0),
+                'category' => self::truncate((string) ($product['category'] ?? ''), 255),
+            ];
+        }
+
+        return $values;
+    }
+
+    /**
+     * Flag attributes (promotion included) for the uncached session endpoint, so a product page served from a full-page
+     * cache never shows a promotion or a flag that has changed or ended. Same data the checkout receives, cached under
+     * the same tag (no extra API call); an entry without attributes is sent as an empty object.
+     *
+     * @return array{flagAttributes?: array<string, object>}
+     */
+    public static function getWidgetFlagSessionValues(): array
+    {
+        $flagAttributes = [];
+
+        foreach (self::getCheckoutFlagAttributes() as $flagName => $attributes) {
+            if (is_array($attributes)) {
+                $flagAttributes[$flagName] = (object) $attributes;
+            }
+        }
+
+        return $flagAttributes !== [] ? ['flagAttributes' => $flagAttributes] : [];
+    }
+
     public static function getConfigurationValues(string $optionsGroup, array $optionsToReturn = []): array
     {
         if (!array_key_exists($optionsGroup, self::CONFIG_OPTIONS)) {
@@ -935,6 +1174,10 @@ final class ConfigManager
     {
         return [
             'COMFINO_ENABLED' => false,
+            /* Empty keys are never overwritten by repairMissingConfigurationOptions(), which writes only missing (null)
+               values: a stored key is kept. */
+            'COMFINO_API_KEY' => '',
+            'COMFINO_SANDBOX_API_KEY' => '',
             'COMFINO_PAYMENT_TEXT_ENABLED' => false,
             'COMFINO_PAYMENT_TEXT' => 'ComfinoPay',
             'COMFINO_CHECKOUT_PRODUCT_TYPES' => [],
@@ -963,6 +1206,7 @@ final class ConfigManager
             'COMFINO_ALLOWED_PRODUCTS_CONFIG_FORBIDDEN_PROD_TYPES' => 'BLIK,PAY_LATER,PAY_IN_PARTS,INSTANT_PAYMENTS',
             'COMFINO_PAYWALL_DIRECT_REDIRECT' => false,
             'COMFINO_PAYWALL_TRACKING_CONSENT' => false,
+            'COMFINO_TRACKING_CONSENT_CONTROL' => false,
             'COMFINO_PAYWALL_CUSTOM_CSS_URL' => '',
             'COMFINO_WIDGET_ENABLED' => false,
             'COMFINO_WIDGET_KEY' => '',
@@ -989,6 +1233,14 @@ final class ConfigManager
             'COMFINO_API_CONNECT_NUM_ATTEMPTS' => 3,
             'COMFINO_DEV_ENV_VARS' => false,
             'COMFINO_REMOTE_FLAGS' => [],
+            'COMFINO_RETRY_QUEUE_ENABLED' => true,
+            'COMFINO_RETRY_QUEUE_MAX_ATTEMPTS' => 10,
+            'COMFINO_RETRY_QUEUE_BATCH_SIZE' => 20,
+            'COMFINO_RETRY_QUEUE_COOLDOWN' => 300,
+            'COMFINO_RETRY_QUEUE_BASE_DELAY' => 60,
+            'COMFINO_RETRY_QUEUE_MAX_DELAY' => 3600,
+            'COMFINO_API_QUEUE_CONNECT_TIMEOUT' => 1,
+            'COMFINO_API_QUEUE_TIMEOUT' => 2,
         ];
     }
 
@@ -1039,6 +1291,38 @@ final class ConfigManager
             'available_product_types' => $availableProductTypes,
             'product_cart_details' => $productCartDetails,
         ];
+    }
+
+    private static function hasWooCommerceSessionCookie(): bool
+    {
+        // Only the cookie names are read, never their values.
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+        foreach (array_keys($_COOKIE) as $cookieName) {
+            if (strpos((string) $cookieName, 'wp_woocommerce_session_') === 0) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Integer option within [$min, $max]; a missing or non-numeric value resolves to the option's default.
+     */
+    private static function getClampedInt(string $optionName, int $min, int $max): int
+    {
+        $value = self::getConfigurationValue($optionName);
+
+        if (!is_numeric($value)) {
+            $value = self::getDefaultConfigurationValues()[$optionName] ?? $min;
+        }
+
+        return max($min, min($max, (int) $value));
+    }
+
+    private static function truncate(string $value, int $length): string
+    {
+        return function_exists('mb_substr') ? mb_substr($value, 0, $length) : substr($value, 0, $length);
     }
 
     private static function getAvailableConfigOptions(): array

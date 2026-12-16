@@ -24,6 +24,9 @@ final class HmacRequestVerifier
     private const SIGNATURE_PATTERN = '/^[0-9a-f]{64}$/';
     private const TENANT_KEY_PATTERN = '/^[A-Za-z0-9_.:-]{1,64}$/';
 
+    /**
+     * @var string[]
+     */
     private $apiKeys;
 
     /**
@@ -50,7 +53,7 @@ final class HmacRequestVerifier
     }
 
     /**
-     * @return array{timestamp:
+     * @return array{timestamp: int, tenantKey: string|null}
      * @throws AuthorizationError
      * @throws AccessDenied
      */
@@ -108,7 +111,7 @@ final class HmacRequestVerifier
     }
 
     /**
-     * @return array{timestamp:
+     * @return array{timestamp: int, tenantKey: string|null}
      * @throws AuthorizationError
      * @throws AccessDenied
      */

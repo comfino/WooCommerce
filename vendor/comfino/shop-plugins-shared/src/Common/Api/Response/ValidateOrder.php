@@ -11,12 +11,21 @@ use ComfinoExternal\Psr\Http\Message\ResponseInterface;
 
 class ValidateOrder extends \Comfino\Api\Response\ValidateOrder
 {
+    /**
+     * @var bool
+     */
     public $isTimeout;
-    
+    /**
+     * @var int
+     */
     public $connectAttemptIdx;
-    
+    /**
+     * @var int
+     */
     public $connectionTimeout;
-    
+    /**
+     * @var int
+     */
     public $transferTimeout;
 
     /**

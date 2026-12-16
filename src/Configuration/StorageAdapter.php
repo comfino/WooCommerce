@@ -30,7 +30,8 @@ class StorageAdapter extends \WC_Payment_Gateway implements StorageAdapterInterf
             $configuration[$optName] = $this->get_option(ConfigManager::CONFIG_OPTIONS_MAP[$optName], $initialConfigValues[$optName] ?? null);
 
             if ($optTypeFlags & ConfigurationManager::OPT_VALUE_TYPE_BOOL) {
-                $configuration[$optName] = ($configuration[$optName] === 'yes');
+                // Stored as "yes"/"no"; a value never stored comes back as its boolean default.
+                $configuration[$optName] = ($configuration[$optName] === 'yes' || $configuration[$optName] === true);
             }
         }
 

@@ -6,22 +6,41 @@ namespace Comfino\Api\Dto\Payment;
 
 class LoanParameters
 {
+    /**
+     * @var int
+     */
     public $instalmentAmount;
-    
+    /**
+     * @var int
+     */
     public $toPay;
-    
+    /**
+     * @var int
+     */
     public $loanTerm;
-    
+    /**
+     * @var float
+     */
     public $rrso;
-    
+    /**
+     * @var int|null
+     */
     public $initialPaymentValue;
-    
+    /**
+     * @var float|null
+     */
     public $initialPaymentRate;
-    
+    /**
+     * @var int|null
+     */
     public $redemptionPaymentValue;
-    
+    /**
+     * @var float|null
+     */
     public $redemptionPaymentRate;
-    
+    /**
+     * @var float|null
+     */
     public $interest;
 
     /**
